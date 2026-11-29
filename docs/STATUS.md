@@ -1,18 +1,17 @@
 # Status
-Last session: 2026-11-28 — real eval provenance recorded (D143)
+Last session: 2026-11-28 — dbt and pytest counts at 634b0b5 recorded
 
 ## Phase & state
 Phase 3: the burst is complete (D119-D143), real results are in METRICS.md; deploy and the usage window are deferred (D119).
 embeddings [x] retrieval eval [x real n=41] answers, prompt A/B [x real n=41] hand grading [x real] Ask + Wrapped [x] README [x] eval guards [x] consented views + gated Activity [x] real METRICS rows [x] deploy, usage window (later, D119)
 
 ## Done this session
-- METRICS.md: one new Retrieval eval row, provenance of the real n=41 eval runs (D143), from Ryan's eval-provenance run. This resolves the pending hashes and last session's real-data step.
-- CLAUDE.md: Commands lists eval-provenance, which resolves that open issue.
+- METRICS.md: new rows for 634b0b5 from Ryan's make metrics run (default .env, gcw_dev): dbt counts in the dbt section, pytest tests collected in the Pipeline section.
 
 ## Deviations from brief
 - none
 
-## Checks (docs only; base a6b7535 plus this PR)
+## Checks (docs only; base 634b0b5 plus this PR)
 - make lint pass; make test 1207 passed, 319 deselected.
 - Integration tests and dbt tests: not run.
 
