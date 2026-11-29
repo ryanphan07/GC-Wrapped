@@ -15,6 +15,7 @@ from gcwrapped import (
     consent_coverage,
     consent_prune,
     eval_all,
+    eval_provenance,
     ledger,
     metrics,
     purge,
@@ -272,6 +273,13 @@ def build_parser() -> argparse.ArgumentParser:
     eval_all_cmd.add_argument(
         "--synthetic", action="store_true", help="synthetic questions, gcw_dev only, no promotion"
     )
+    provenance = sub.add_parser(
+        "eval-provenance",
+        help="hashes of the questions and stored eval runs, and whether they agree (D143)",
+    )
+    provenance.add_argument(
+        "--synthetic", action="store_true", help="the committed questions and synthetic runs"
+    )
     sub.add_parser(
         "dashboard-services",
         help="start the db, llm (promoted model) and embed services the dashboard needs",
@@ -521,6 +529,8 @@ def _run(argv: Sequence[str] | None) -> int:
         return answers.run_grade_summary(synthetic=args.synthetic)
     if args.command == "eval-all":
         return eval_all.run(synthetic=args.synthetic)
+    if args.command == "eval-provenance":
+        return eval_provenance.run(synthetic=args.synthetic)
     if args.command == "dashboard-services":
         return dashboard_services.run()
     if args.command == "consent-template":

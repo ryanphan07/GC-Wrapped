@@ -15,7 +15,7 @@ IGNORE_WAREHOUSE = --ignore=tests/test_dashboard_warehouse.py
 COMPOSE = docker compose --env-file "$(ENV_FILE)"
 DASHBOARD_URL = http://localhost:$(or $(DASHBOARD_PORT),8501)
 
-.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all grade-answers grade-summary synth-landing sync
+.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync
 
 # Install every dependency group `make e2e`, the dbt targets and the dashboard need (`uv sync` alone drops them).
 sync:
@@ -303,6 +303,14 @@ answer-promote:
 # make eval-all ENV_FILE=<env file outside the repo>
 eval-all:
 	@uv run gcw eval-all $(if $(filter 1,$(SYNTHETIC)),--synthetic)
+
+# What the stored eval runs were made on (D143): fixed lines with the question count, a question-set
+# hash for the questions file and for each stored retrieval-eval and answer-eval run, each run's
+# corpus hash and embed version, and whether they all agree. Starts nothing, reads files only, writes
+# nothing. SYNTHETIC=1 means the committed questions and the synthetic runs' temporary directory.
+# Real-data runs are Ryan's: make eval-provenance ENV_FILE=<env file outside the repo>
+eval-provenance:
+	@uv run gcw eval-provenance $(if $(filter 1,$(SYNTHETIC)),--synthetic)
 
 # Hand grading (D120). grade-answers starts only the db, llm and embed services, regenerates the
 # next N ungraded answers (default 50) and shows each with its cited messages on this terminal only;
