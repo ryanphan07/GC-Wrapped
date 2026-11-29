@@ -15,7 +15,7 @@ IGNORE_WAREHOUSE = --ignore=tests/test_dashboard_warehouse.py
 COMPOSE = docker compose --env-file "$(ENV_FILE)"
 DASHBOARD_URL = http://localhost:$(or $(DASHBOARD_PORT),8501)
 
-.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync
+.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync
 
 # Install every dependency group `make e2e`, the dbt targets and the dashboard need (`uv sync` alone drops them).
 sync:
@@ -41,7 +41,11 @@ psql-dev:
 	$(COMPOSE) exec db psql -U $(POSTGRES_USER) -d gcw_dev
 
 test:
-	uv run pytest -m "not integration and not warehouse and not bench" $(IGNORE_WAREHOUSE)
+	uv run pytest -m "not integration and not warehouse and not bench and not encoder" $(IGNORE_WAREHOUSE)
+
+# The encoder code with a tiny randomly initialized model (no download); installs the optional group.
+test-encoder:
+	uv run --group encoder pytest -m encoder $(IGNORE_WAREHOUSE)
 
 test-integration:
 	uv run pytest -m integration $(IGNORE_WAREHOUSE)
@@ -241,6 +245,17 @@ tag-promote:
 # make classifier-eval ENV_FILE=<env file outside the repo>
 classifier-eval:
 	@uv run gcw classifier-eval $(if $(filter 1,$(SYNTHETIC)),--synthetic)
+
+# The classifier's encoder (D146). encoder-model downloads the pinned revision to GCW_MODEL_DIR,
+# checking each file's sha256; rerunning changes nothing. encoder-fitcheck trains it on synthetic
+# messages only (default env file only) and prints time, memory and latency against the D146
+# thresholds; run it on an otherwise idle machine. Both need the optional `encoder` group, which
+# `uv run --group encoder` installs (a later `make sync` removes it again).
+encoder-model:
+	@uv run gcw encoder-model
+
+encoder-fitcheck:
+	@uv run --group encoder python scripts/encoder_fitcheck.py
 
 # Local embeddings and retrieval (D102-D104). The model is fetched once with
 # `make llm-model MODEL=qwen3-embedding-0.6b-q8_0`. embed starts only the db and embed services,

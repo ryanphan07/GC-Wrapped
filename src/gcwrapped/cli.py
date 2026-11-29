@@ -196,6 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
     classifier_eval.add_argument(
         "--synthetic", action="store_true", help="the committed synthetic labels (gcw_dev only)"
     )
+    sub.add_parser(
+        "encoder-model", help="download the classifier's pinned encoder, checking each sha256"
+    )
     embed = sub.add_parser(
         "embed", help="embed local-eligible messages with the local model (fixed lines only)"
     )
@@ -515,6 +518,10 @@ def _run(argv: Sequence[str] | None) -> int:
         from gcwrapped.classifier import commands as classifier
 
         return classifier.run_classifier_eval(synthetic=args.synthetic)
+    if args.command == "encoder-model":
+        from gcwrapped.classifier import encoder_model
+
+        return encoder_model.run_encoder_model()
     if args.command == "embed":
         return retrieval.run_embed(synthetic=args.synthetic)
     if args.command == "retrieval-eval":
