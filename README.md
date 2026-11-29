@@ -92,6 +92,16 @@ Grading generates the answers again, since answers are never stored (D112), so i
 
 **Checking speed changes.** A change meant to alter speed and no result is checked two ways on synthetic data: `make answer-identity SYNTHETIC=1` hashes what search returns and what the model would be sent, so the hash must match before and after (D136); `make bench-retrieval` times search on a synthetic warehouse at real corpus size and checks that the query variants return the same results (D137).
 
+## Tagger classifier (Phase 4)
+
+**Question.** Tagging the whole chat with the local LLM is slow. Can a cheap classifier on the vectors already stored for retrieval replace it? It is logistic regression, one model for topic and one for sentiment, trained on the LLM tagger's own tags and scored only on the hand labels (D144, D146). `make classifier-eval` runs it; it promotes nothing.
+
+**Leakage-safe split.** A stored vector includes the text of neighboring messages, and messages in one conversation tend to share a topic. So training drops every hand-labeled message, every other message in a conversation session that holds one, and every message whose tagger input holds one. A second, looser split is reported beside it and decides nothing (D145).
+
+**Win rule, fixed before the real run.** Topic accuracy on the hand labels, paired against the LLM's stored predictions. The classifier passes only if the interval of the accuracy difference stays above a fixed non-inferiority margin, its own accuracy is clearly above always guessing the most common topic, and its median inference time is a small fraction of the LLM's (D147).
+
+**Verdict.** The classifier failed the margin: its topic accuracy is below the LLM's and the interval of the difference stays below zero (D152 says how far that reading holds). It passed the other two checks and is much faster at inference, which does not count the embedding it reuses. The LLM tagger stays and nothing is promoted (D152). A second arm, a small fine-tuned encoder, was dropped before any eval because it failed its pre-registered fit check on this laptop's memory (D151). The numbers are in METRICS.md under [Tagger classifier](METRICS.md#tagger-classifier).
+
 ## Privacy
 
 - **Thread allowlist.** Ingestion is deny by default. It loads only thread IDs listed in `GCW_THREAD_ALLOWLIST`, fails if the list is empty, and has no bypass. Threads are selected by folder name before any file inside is opened. The format survey tools (`make inspect`, `make parse-check`) are the exception: they read a whole export, print aggregates and store nothing.
