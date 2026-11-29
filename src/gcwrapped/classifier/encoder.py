@@ -9,9 +9,10 @@ cross-entropy: half the time and memory of two encoders. The input is the tagger
 the message being labeled, which comes last, survives. A message's representation is the mean of
 its token vectors, how this model was trained to represent a sentence.
 
-Needs the `encoder` dependency group (torch, transformers). The model is read from a local
-directory only; the Hugging Face libraries are put offline before they are imported. No trained
-weights are ever written to disk. A fixed seed and thread count make a run repeatable.
+Training needs the `encoder` dependency group (torch, transformers); each is imported where it is
+used, so this module imports without them, as every module of the package must. The model is read
+from a local directory only; the Hugging Face libraries are put offline before they are imported. No
+trained weights are ever written to disk. A fixed seed and thread count make a run repeatable.
 
 Messages live only in memory.
 """
@@ -19,17 +20,18 @@ Messages live only in memory.
 import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-# Before the imports: no network request and no output other than this package's own lines.
+if TYPE_CHECKING:
+    import torch
+
+# Set before any import of the libraries: no network request and no output but this package's lines.
 os.environ.update(
     HF_HUB_OFFLINE="1",
     HF_HUB_DISABLE_TELEMETRY="1",
     HF_HUB_DISABLE_PROGRESS_BARS="1",
     TOKENIZERS_PARALLELISM="false",
 )
-
-import torch
-import transformers
 
 from gcwrapped.labeling.schema import SENTIMENTS, TOPICS
 
@@ -44,6 +46,9 @@ SETTINGS = (MAX_TOKENS, BATCH_SIZE, EPOCHS, LEARNING_RATE, SEED, THREADS, "mean 
 
 def versions() -> tuple[str, str]:
     """(torch, transformers)."""
+    import torch
+    import transformers
+
     return str(torch.__version__), str(transformers.__version__)
 
 
@@ -51,6 +56,9 @@ class EncoderClassifier:
     """A fresh copy of the pretrained encoder with two untrained heads."""
 
     def __init__(self, directory: Path) -> None:
+        import torch
+        import transformers
+
         torch.set_num_threads(THREADS)
         torch.use_deterministic_algorithms(True)
         torch.manual_seed(SEED)  # the heads' initial weights, and dropout
@@ -76,8 +84,10 @@ class EncoderClassifier:
         encoded = self._tokenizer(text, truncation=True, max_length=MAX_TOKENS)
         return [int(i) for i in encoded["input_ids"]]
 
-    def _logits(self, batch: Sequence[Sequence[int]]) -> list[torch.Tensor]:
+    def _logits(self, batch: Sequence[Sequence[int]]) -> list["torch.Tensor"]:
         """(topic logits, sentiment logits) of token lists, padded to the longest of them."""
+        import torch
+
         width = max(len(ids) for ids in batch)
         pad = self._tokenizer.pad_token_id
         input_ids = torch.tensor([[*ids, *[pad] * (width - len(ids))] for ids in batch])
@@ -89,7 +99,9 @@ class EncoderClassifier:
 
     def _loss(
         self, batch: Sequence[Sequence[int]], targets: Sequence[tuple[int, int]]
-    ) -> torch.Tensor:
+    ) -> "torch.Tensor":
+        import torch
+
         logits = self._logits(batch)
         gold = torch.tensor(targets)
         losses = [torch.nn.functional.cross_entropy(logits[t], gold[:, t]) for t in (0, 1)]
@@ -97,6 +109,8 @@ class EncoderClassifier:
 
     def loss(self, batch: Sequence[Sequence[int]], targets: Sequence[tuple[int, int]]) -> float:
         """The batch's loss with dropout off and no update."""
+        import torch
+
         self._train_mode(False)
         with torch.inference_mode():
             return float(self._loss(batch, targets))
@@ -121,6 +135,8 @@ class EncoderClassifier:
         on_epoch: Callable[[int], None] = lambda _: None,
     ) -> None:
         """EPOCHS passes in a seeded, shuffled order; `on_epoch` gets each finished one's number."""
+        import torch
+
         tokens = [self.tokenize(text) for text in texts]
         targets = [(TOPICS.index(t), SENTIMENTS.index(s)) for t, s in labels]
         order = torch.Generator().manual_seed(SEED)
@@ -133,6 +149,8 @@ class EncoderClassifier:
 
     def predict(self, text: str) -> tuple[str, str]:
         """(topic, sentiment) of one message: tokenizing and the forward pass."""
+        import torch
+
         self._train_mode(False)
         with torch.inference_mode():
             topic, sentiment = (int(x.argmax()) for x in self._logits([self.tokenize(text)]))

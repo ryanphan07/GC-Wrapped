@@ -17,7 +17,8 @@ S1a [x]  S1b [x: fit check failed, arm (b) dropped, D151]  real run [ ]  record 
 - Part 2 code was written while Part 1 CI ran; it passed before the fit check. The synthetic output below is joined with " | " to fit 40 lines.
 
 ## Checks (dev stack, db only)
-- make lint pass. make test: 1262 passed, 351 deselected. make test-integration: 330 passed, 6 skipped (llm, embed not running). make test-encoder: 14 passed. CI on Part 1: 14 of 14 checks passed.
+- make lint pass. make test: 1262 passed, 1 skipped (without the encoder group, as CI). make test-integration: 330 passed, 6 skipped (llm, embed not running). make test-encoder: 14 passed. CI on Part 1: 14 of 14 checks passed.
+- CI fix 1: lint-test (no torch) failed on 787ca7a because encoder.py imported torch at import time; torch and transformers are now imported where used. The fit check ran on 21f23d9, before this; it was not rerun.
 - make encoder-fitcheck (once, 21f23d9): time, swap, latency pass; peak RSS 3.656 GiB over 3.0: fit check fail (METRICS.md). So classifier-eval has no arm (b).
 - make classifier-eval SYNTHETIC=1 after Part 2, exit 0. Scores mean nothing (stand-in teacher, 17 distinct training texts):
   - `target database: gcw_dev | labels source: synthetic | embed version: e3ac6a56e412 | teacher model id: synthetic-stand-in | teacher prompt version: 000000000000 | eval labels: 60 | eval labels dropped (not local-eligible): 0 | eval labels without a stored LLM prediction: 0 | eval labels scored: 60 | messages without a current vector: 0 | eligible messages with a teacher tag: 223 | primary training messages: 137 | primary excluded (eval message): 60 | primary excluded (session of an eval message): 25 | primary excluded (tagger input holds an eval message): 1 | secondary training messages: 138 | secondary excluded (eval message): 60 | secondary excluded (window holds an eval message): 24 | secondary excluded (tagger input holds an eval message): 1`
