@@ -1,5 +1,8 @@
 """Arm (b) (D146): the pinned encoder fine-tuned on the teacher's labels, CPU only.
 
+Arm (b) failed its fit check on memory (D151), so `make classifier-eval` does not run it. Only the
+fit check and the tests use this module.
+
 One encoder with two linear heads (topic, sentiment), trained together on the summed
 cross-entropy: half the time and memory of two encoders. The input is the tagger's own user turn
 (D85, D89: earlier context, then the message; no sender names), cut to MAX_TOKENS from the left so

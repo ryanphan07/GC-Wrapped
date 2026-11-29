@@ -917,3 +917,23 @@ Decision:
 Alternative: a global "latest" prompt version taken from the code; recompute tagging-time context (not stored); store stand-in tags in gcw_dev; require make tag and tag-eval for the synthetic run.
 Why: each choice reuses a definition that already exists (eligibility, current vector, prediction rows, verdict names), fails closed where leakage or a stale warehouse could change a number, and keeps the synthetic run to the database alone.
 Tradeoff: if messages were added or consent changed between tagging and this run, a tag's real context can differ from the one the split checks; the newest-tag rule follows a prompt edit only after something is tagged with it; the synthetic run's scores are meaningless.
+
+## D150 — 2026-11-29 — Implementation details D146 leaves open for the encoder (Phase 4 S1b)
+Decision:
+- One encoder with two linear heads (topic, sentiment), trained together on the summed cross-entropy. A message's representation is the mean of its token vectors, followed by the model's dropout; the unused pooler layer is not loaded. AdamW with its default weight decay, no learning-rate schedule. Each epoch visits every training message once in a seeded shuffled order.
+- Input: the tagger's own user turn (earlier context, then the message, with its section headers). Over the token limit it is cut from the left, so the message to label, which comes last, survives.
+- Seed and thread count are constants in gcwrapped/classifier/encoder.py; the thread count equals the llama.cpp services'. Deterministic torch algorithms are on.
+- Model files: the config, the safetensors weights and the tokenizer files only, each with a sha256, from one commit, in GCW_MODEL_DIR (make encoder-model, no torch needed). Loading is local-only with the Hugging Face libraries offline and telemetry off.
+- The tokenizer is loaded from its tokenizer file, not from a class transformers guesses from the model type.
+- New dependencies, in an optional `encoder` group that dev does not include: torch from the PyTorch CPU index (PyPI's Linux wheels bring the CUDA libraries) to train the encoder, and transformers to load the pinned model and tokenizer, the standard library for it. mypy skips both imports so lint gives the same result with or without the group.
+- Tests use a tiny random model built from a config, under the `encoder` pytest marker, with their own CI job (make test-encoder); make test and make metrics' unit count leave them out.
+- make encoder-fitcheck runs scripts/encoder_fitcheck.py, because the synthetic generator lives under tests/. It refuses an env file other than .env and another stack's model containers, applies the D126 refusal for swap already in use, and measures with the same encoder code an eval would use. Training wall time includes loading the model; peak RSS is the process's own maximum; swap growth is end minus start; latency includes tokenizing. It exits 0 once measured, pass or fail.
+Alternative: two separate encoders; the CLS pooler head; right truncation; a learning-rate schedule; torch in the dev group.
+Why: one model halves the time and memory of two; mean pooling is how this model was trained to represent a sentence; cutting from the right could remove the very message being labeled; the plain optimizer follows D146's "no tuning"; an optional group keeps torch out of every other install and CI job.
+Tradeoff: the two tasks share one set of weights, so neither is trained on its own; a very long message loses its beginning; a run repeats only with the same torch version, thread count and machine.
+
+## D151 — 2026-11-29 — Arm (b) is dropped: the encoder failed its fit check on memory
+Decision: The single run of make encoder-fitcheck passed the training-time, swap-growth and inference-latency checks and failed the peak-RSS check of D146 (measurements: METRICS.md, Tagger classifier). Arm (b) is dropped, so make classifier-eval runs arm (a) only and the real run needs neither torch nor the encoder model. It was not rerun and no setting was changed. The encoder code, its tests, its CI job and the two make targets stay in the repo as the record of what was measured.
+Alternative: rerun with frozen word embeddings, a smaller batch or fewer threads; raise the memory limit; delete the encoder code.
+Why: D146 fixed the thresholds and the settings before the run and says a failed check drops the arm; changing either after seeing the result is the tuning it rules out. Keeping the code makes the result reproducible.
+Tradeoff: whether a small encoder would beat arm (a) stays unknown; torch and transformers are in the lock file and a CI job for code no eval runs. Trying a lighter variant needs its own decision and fit check.

@@ -251,6 +251,7 @@ classifier-eval:
 # messages only (default env file only) and prints time, memory and latency against the D146
 # thresholds; run it on an otherwise idle machine. Both need the optional `encoder` group, which
 # `uv run --group encoder` installs (a later `make sync` removes it again).
+# The encoder failed the check (D151), so classifier-eval does not use it.
 encoder-model:
 	@uv run gcw encoder-model
 
