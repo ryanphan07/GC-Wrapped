@@ -189,6 +189,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="make a model the default; refused unless the latest verdict names it the winner",
     )
     tag_promote.add_argument("--model", required=True, metavar="ID", help="a registered model id")
+    classifier_eval = sub.add_parser(
+        "classifier-eval",
+        help="train classifiers on the LLM's tags, score them on the hand labels (D144-D147)",
+    )
+    classifier_eval.add_argument(
+        "--synthetic", action="store_true", help="the committed synthetic labels (gcw_dev only)"
+    )
+    sub.add_parser(
+        "encoder-model", help="download the classifier's pinned encoder, checking each sha256"
+    )
     embed = sub.add_parser(
         "embed", help="embed local-eligible messages with the local model (fixed lines only)"
     )
@@ -503,6 +513,15 @@ def _run(argv: Sequence[str] | None) -> int:
         return tagging.run_tag_promote(args.model)
     if args.command == "llm-model":
         return tagging.run_llm_model(args.model)
+    if args.command == "classifier-eval":
+        # Imported here: scikit-learn is in a dev dependency group the Airflow image lacks.
+        from gcwrapped.classifier import commands as classifier
+
+        return classifier.run_classifier_eval(synthetic=args.synthetic)
+    if args.command == "encoder-model":
+        from gcwrapped.classifier import encoder_model
+
+        return encoder_model.run_encoder_model()
     if args.command == "embed":
         return retrieval.run_embed(synthetic=args.synthetic)
     if args.command == "retrieval-eval":

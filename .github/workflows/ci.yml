@@ -566,6 +566,21 @@ jobs:
         if: always()
         run: docker compose --env-file "$ENV_FILE" --profile embed down -v
 
+  # D146: the classifier's encoder code with a tiny randomly initialized model. Its own job, so no
+  # other job installs torch. No model is downloaded.
+  encoder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --group encoder
+      # Without the group the tests would skip and the job would pass having tested nothing.
+      - run: uv run --group encoder python -c "import torch, transformers"
+      - run: make test-encoder
+
   # `make real-ingest` is never run locally by the coding assistant (decisions.md, 2026-11-05), so
   # this job is its end-to-end test. Same command as a real run, on the synthetic sentinel landing:
   # its own compose project, ports and database (gcw_ci), and a log dir outside the workspace.

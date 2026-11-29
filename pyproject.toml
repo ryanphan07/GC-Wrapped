@@ -21,6 +21,18 @@ dev = [
     "hypothesis==6.170.15",
     # Presidio, spaCy and the model: dev-group only, so the Airflow image (--no-dev) never gets them.
     {include-group = "redaction"},
+    # scikit-learn for `make classifier-eval`: dev-group only too.
+    {include-group = "classifier"},
+]
+classifier = [
+    "numpy",
+    "scikit-learn",
+    "threadpoolctl",
+]
+# torch and transformers for the classifier's encoder (D146). Optional: not part of dev.
+encoder = [
+    "torch",
+    "transformers",
 ]
 dbt = [
     "dbt-postgres>=1.10",
@@ -56,10 +68,33 @@ python_version = "3.12"
 files = ["src", "tests", "scripts"]
 plugins = ["pydantic.mypy"]
 
-# pandas ships no type information; streamlit is only installed with the dashboard group.
+# pandas and scikit-learn ship no type information; streamlit is only installed with the dashboard
+# group.
 [[tool.mypy.overrides]]
-module = ["pandas", "pandas.*", "streamlit", "streamlit.*"]
+module = [
+    "pandas",
+    "pandas.*",
+    "sklearn",
+    "sklearn.*",
+    "streamlit",
+    "streamlit.*",
+    "threadpoolctl",
+]
 ignore_missing_imports = true
+
+# The `encoder` group is optional: skipping these imports types them as Any whether or not they are
+# installed, so mypy says the same thing in both environments.
+[[tool.mypy.overrides]]
+module = [
+    "tokenizers",
+    "tokenizers.*",
+    "torch",
+    "torch.*",
+    "transformers",
+    "transformers.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -68,7 +103,15 @@ markers = [
     "integration: needs a running Postgres (writes only to gcw_test); run with `make test-integration`",
     "warehouse: needs gcw_dev after migrate, ingest and dbt build, plus the gcw_reader role; run with `make test-warehouse`",
     "bench: retrieval benchmark, needs a running Postgres (writes only to gcw_test); run with `make bench-retrieval`",
+    "encoder: needs the optional `encoder` dependency group; run with `make test-encoder`",
 ]
 
+# CPU-only torch wheels; PyPI's Linux wheels pull in the CUDA libraries.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
