@@ -21,7 +21,7 @@ import psycopg
 import pytest
 
 from conftest import after_memory_lines
-from gcwrapped import consent_prune
+from gcwrapped import consent_prune, eval_provenance
 from gcwrapped.answers import commands, comparison, evaluation, grades, report
 from gcwrapped.answers.excerpts import load_excerpts
 from gcwrapped.answers.pipeline import (
@@ -349,6 +349,36 @@ def test_a_synthetic_answer_eval_uses_a_temporary_directory(
     (root,) = tmp_path.glob("gcw-synthetic-eval-*")
     assert _results_path(root).is_file()
     assert list(label_dir.iterdir()) == []  # GCW_LABEL_DIR untouched
+
+
+def test_eval_provenance_agrees_with_the_runs_the_evals_just_stored(
+    embedded: str, llm: StubLlm, label_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = label_dir / "questions.csv"
+    every = read_questions(path)
+    write_questions(path, every[:3])  # the fourth is about a sender who said no
+    for method in ("vector", "hybrid"):
+        assert retrieval_commands.run_retrieval_eval(method, start_db=None, start_service=None) == 0
+    for variant in ("a", "b"):
+        assert commands.run_answer_eval(services=NO_SERVICES, variant=variant) == 0
+    capsys.readouterr()
+
+    assert eval_provenance.run() == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "questions: 3"
+    assert [line for line in lines if line.startswith(("method: ", "variant: "))] == [
+        "method: vector",
+        "method: hybrid",
+        "variant: a",
+        "variant: b",
+    ]
+    assert len({line for line in lines if line.startswith("question-set sha256: ")}) == 1
+    assert lines[-2:] == ["all agree: yes", "eval-provenance: ok"]
+    _assert_clean("\n".join(lines), extra=(str(label_dir), "which friday", "ramen", "q001"))
+
+    write_questions(path, every)  # a question the evals would drop: the runs no longer cover it
+    assert eval_provenance.run() == 0
+    assert "all agree: no" in capsys.readouterr().out.splitlines()
 
 
 def _never() -> commands.Services:

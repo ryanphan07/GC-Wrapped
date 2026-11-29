@@ -79,7 +79,7 @@ class CompareResult:
         return VARIANT_B if self.hit_ok and self.failures_ok and self.latency_ok else VARIANT_A
 
 
-def _question_set(results: Results) -> dict[str, tuple[str, str, tuple[str, ...]]]:
+def question_set(results: Results) -> dict[str, tuple[str, str, tuple[str, ...]]]:
     return {
         r.question_id: (r.question_sha256, r.source_message_id, tuple(sorted(r.gold_message_ids)))
         for r in results.rows
@@ -106,7 +106,7 @@ def compare(a: Results, b: Results, eligible: Container[str]) -> CompareResult:
         raise retrieval.CorpusMismatch
     if a.method != b.method:
         raise MethodMismatch
-    if _question_set(a) != _question_set(b):
+    if question_set(a) != question_set(b):
         raise retrieval.QuestionSetMismatch
     by_id = {r.question_id: r for r in b.rows}
     pairs = [

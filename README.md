@@ -48,18 +48,7 @@ Business logic lives in the `gcwrapped` Python package. Airflow tasks only call 
 
 **CI gates.** Every push and pull request runs the production prompt and client with a very small Qwen3.5 model over committed synthetic labels, and the production window builder, embedding model and vector search over committed synthetic questions. The build fails if a score drops below the floor committed in `tests/fixtures/eval/`, or if a retrieval question is dropped (D100, D108). A pass shows that the pipeline works, not that quality on real chats holds.
 
-**Pre-registered win rules.** Both rules were written before the runs they judge, and both keep the baseline unless the variant clears every condition. Either way the verdict is recorded, and the matching promote command refuses anything the latest verdict did not name.
-
-- Retrieval (D104): hybrid replaces vector only if the paired bootstrap interval of the per-question recall@k difference lies entirely above zero and hybrid's tail latency stays under a fixed limit.
-- Answer prompt (D121): the one variant prompt replaces the baseline only if the paired bootstrap interval of the citation-hit difference lies entirely above zero and its failure rate and tail latency stay within fixed margins of the baseline's.
-
-**Intervals.** Single rates over questions (recall@k, citation hit, abstentions, failures and so on) use Wilson score intervals, which do not collapse to a point when every question passes or fails. MRR and the paired comparisons use the bootstrap (D117).
-
-**Hand grading.** The automatic answer eval can tell whether an answer cites a correct source message, not whether the answer is right. `make grade-answers` shows regenerated answers and their citations in the terminal, in a fixed seeded order; the grader marks each correct, partial or wrong, and whether the citations support it. Only grades, IDs and numbers are saved. `make grade-summary` reports accuracy, precision and support with Wilson intervals (D120).
-
-`make eval-all` runs the retrieval and answer evals and comparisons in order and stops at the first failure; on real data it also promotes the winners (D122).
-
-**Clean runs only.** Every retrieval and answer eval pass reads the host's memory, prints available memory and swap in use at its start and end, and refuses to start, or fails and stores nothing, when swap use crosses the fixed limits, so `eval-all` stops before any comparison or promotion and the whole run is repeated. Each answer eval pass starts a new model server. `answer-eval` and `ask` also count invalid outputs per fixed reason, as a diagnostic only (D126).
+How retrieval and answers are measured is described under [Evaluation](#evaluation).
 
 ## RAG
 
@@ -69,6 +58,39 @@ Business logic lives in the `gcwrapped` Python package. Airflow tasks only call 
 - **Grammar-constrained citations.** The messages of the top results are read again, grouped into excerpts and numbered. llama.cpp compiles a JSON schema into a grammar, so the model can only cite numbers it was shown, and it must decide whether it can answer and what it cites before writing the text. The code rejects an answer with no citations or with a marker that is not in its citation list; an abstention prints "not in the chat" (D111). The grammar does not guarantee that a cited message supports the claim, which is what hand grading checks.
 - **Chat text as data.** The prompt marks excerpts as quoted data, each message is flattened to one numbered line, and chat-template tokens in messages are broken up. This limits prompt injection; the grammar bounds the shape of whatever the model writes.
 - **Corpus guard.** The retrieval and answer evals refuse to run unless every eligible message has a current vector. Stored runs carry a hash of the searchable corpus, and comparisons refuse two runs over different corpora (D109).
+
+## Evaluation
+
+This describes how each retrieval and answer number is made. The numbers themselves, each with its date, commit, models and dataset, are in METRICS.md under [Retrieval eval](METRICS.md#retrieval-eval), [Answer eval](METRICS.md#answer-eval) and [Serving](METRICS.md#serving).
+
+**Questions.** The real eval set is hand-written by the repo owner, one annotator. `make label-questions` shows a message from a sample drawn once with a fixed seed, and its neighbors; the question is written in the annotator's own words, and the gold messages are the one shown plus any neighbors marked as also answering it (D86). Questions favor single-message answers, and the set is small, so intervals are wide; its size is in each METRICS.md row. The synthetic set committed in `tests/fixtures/eval/` is what CI and the quickstart use.
+
+**Retrieval.** recall@k is the share of questions with a gold message among the first k results. MRR@10 is the mean of 1 / rank of the first gold message in the first 10, or 0 if none is there. `make retrieval-misses` breaks a stored run down further, as counts: where the right message ranked, its length, and misses where it sat inside a retrieved window (D139).
+
+**Answers.** `make answer-eval` answers each question once. "Context has gold" means a gold message was among those the model was shown; "citation hit" means it answered and cited at least one. The gap between the two separates generation misses from retrieval misses. Invalid and timed-out outputs are counted apart. None of this says an answer is correct (D112).
+
+**Intervals.** Rates over questions (recall@k, citation hit, abstentions, failures, the grading rates) have 95% Wilson score intervals, which keep a width when every question passes or fails. MRR@10 and the paired differences have 95% bootstrap intervals (D117).
+
+**Win rules, fixed before each run.** Both keep the baseline unless the variant clears every condition. The verdict is recorded either way, and the matching promote command refuses anything the latest verdict did not name.
+
+- Retrieval (D104): hybrid replaces vector only if the paired interval of the recall@5 difference lies entirely above zero and hybrid's p95 search latency is under a fixed limit. On the real set the interval did not lie above zero, so vector stayed.
+- Answer prompt (D121): prompt B replaces baseline A only if the paired interval of the citation-hit difference lies entirely above zero, its invalid plus timed-out rate is within a fixed margin of A's, and its p95 time is within a fixed multiple of A's. On the first, small real run the citation-hit condition failed and A stayed; on the larger set B met all three and was promoted.
+
+`make eval-all` runs the retrieval and answer evals and comparisons in order and stops at the first failure; on real data it also promotes the winners (D122).
+
+**Hand grading.** The automatic eval cannot tell whether an answer is right. `make grade-answers` shows each answer with the messages it cites, in the terminal, in a fixed seeded order. The grader marks it correct, partial or wrong, and says whether the cited messages support it. Only grades, IDs and numbers are saved. `make grade-summary` reports (D120):
+
+- answer accuracy: correct over all graded questions. Every question was written from a message, so an abstention or a failed request counts as not correct, and so does partial.
+- precision: correct over answered questions.
+- supported rate: answers whose citations support them, over answered questions.
+
+Grading generates the answers again, since answers are never stored (D112), so its outcome counts can differ from an `answer-eval` run on the same setup. Each is reported as its own run.
+
+**Memory guard.** Every retrieval and answer eval pass prints the host's available memory and swap in use at its start and end, and refuses to start, or fails and stores nothing, when swap use crosses the fixed limits, so `eval-all` stops before any later comparison or promotion and the whole run is repeated. Each answer eval pass starts a new model server (D126). `answer-eval` and `ask` also count invalid outputs per fixed reason, as a diagnostic only.
+
+**Same inputs.** The evals refuse a partly embedded corpus, and the comparisons refuse two runs over different corpora or questions (D109). `make eval-provenance` prints a hash of the question set for the questions file and for each stored run, with each run's corpus hash and embed version, and says whether they all agree (D143).
+
+**Checking speed changes.** A change meant to alter speed and no result is checked two ways on synthetic data: `make answer-identity SYNTHETIC=1` hashes what search returns and what the model would be sent, so the hash must match before and after (D136); `make bench-retrieval` times search on a synthetic warehouse at real corpus size and checks that the query variants return the same results (D137).
 
 ## Privacy
 
@@ -145,6 +167,7 @@ Terminal questions and evals (try questions from `tests/fixtures/eval/questions.
 ```
 make ask SYNTHETIC=1            # interactive; a blank line ends it
 make eval-all SYNTHETIC=1       # retrieval and answer evals and comparisons; promotes nothing, needs little swap in use
+make eval-provenance SYNTHETIC=1  # hashes of the questions and the stored runs
 make grade-answers SYNTHETIC=1  # optional hand grading
 make grade-summary SYNTHETIC=1
 make tag-eval MODEL=qwen3.5-4b-q4_k_m SYNTHETIC=1
