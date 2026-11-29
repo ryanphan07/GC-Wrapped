@@ -100,7 +100,7 @@ Grading generates the answers again, since answers are never stored (D112), so i
 
 **Win rule, fixed before the real run.** Topic accuracy on the hand labels, paired against the LLM's stored predictions. The classifier passes only if the interval of the accuracy difference stays above a fixed non-inferiority margin, its own accuracy is clearly above always guessing the most common topic, and its median inference time is a small fraction of the LLM's (D147).
 
-**Verdict.** The classifier failed the margin: it is measurably worse than the LLM on topic accuracy. It passed the other two checks and is much faster at inference, which does not count the embedding it reuses. The LLM tagger stays and nothing is promoted (D152). A second arm, a small fine-tuned encoder, was dropped before any eval because it failed its pre-registered fit check on this laptop's memory (D151). The numbers are in METRICS.md under [Tagger classifier](METRICS.md#tagger-classifier).
+**Verdict.** The classifier failed the margin: its topic accuracy is below the LLM's and the interval of the difference stays below zero (D152 says how far that reading holds). It passed the other two checks and is much faster at inference, which does not count the embedding it reuses. The LLM tagger stays and nothing is promoted (D152). A second arm, a small fine-tuned encoder, was dropped before any eval because it failed its pre-registered fit check on this laptop's memory (D151). The numbers are in METRICS.md under [Tagger classifier](METRICS.md#tagger-classifier).
 
 ## Privacy
 

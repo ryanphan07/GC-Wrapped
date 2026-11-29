@@ -92,7 +92,7 @@ Model changes follow the D93 protocol (arms per D98: A Qwen3.5-4B, B Qwen3.5-2B;
 ## Burst plan
 Phase 4 (D144), one session per brief; the brief decides scope.
 - B1: done. S1a (split, classifier arm (a), `make classifier-eval`), S1b (encoder fit check; it failed, so arm (b) is dropped, D151) and Ryan's single real run of `make classifier-eval` (arm (a) fails the margin, D152).
-- B2: this session, 2026-11-29: record the results (METRICS.md, README, decisions).
+- B2: done (PR #64): results recorded in METRICS.md, README and decisions (D152, D153).
 - B3, optional: go-live per D144 (Activity and Wrapped pages only, through a tunnel, Ask off, only if the consent text members agreed to covers serving pages that way).
 
 Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (D119).

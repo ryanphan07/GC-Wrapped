@@ -12,9 +12,10 @@ S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x] 
 - METRICS.md: dbt and pytest count rows at 8c147e2 (PR #64).
 - session_id is thread_id || ':s' || session_index (dbt/models/intermediate/int_messages_sessionized.sql:62), so it is unique across threads: classifier/arms.py:47 grouping CV folds by it alone merges nothing. No issue opened.
 - Resolved: no lighter encoder is planned (D152).
+- Review fixes: the classifier-eval intervals and paired difference resample single messages, not sessions or threads (src/gcwrapped/tagging/scoring.py:101; n is the message count, src/gcwrapped/tagging/evaluation.py:216 and :277). D152 and README now say how far "measurably worse" holds; D152's leakage sentence is weakened; the p50 ratio reads "about 6200"; CLAUDE.md marks B2 done. README's METRICS.md#tagger-classifier anchor matches the heading.
 
 ## Deviations from brief
-- D152's header got the date, as the other entries have; the p50 note is its own entry, D153. The computed p50 ratio is cut after six decimals.
+- D152's header got the date, as the other entries have; the p50 note is its own entry, D153. The computed p50 ratio is given as about 6200, the arm a p50 having three significant figures. As briefed, D152 and one METRICS row, both new in unmerged PR #64, were edited in place.
 - Two commits, since the count rows cite the first one and the PR number. Auto mode gave no verdict on the first git commit (the RTK hook rewrote it); it was resubmitted once with the hook's exact input, as the notice said.
 
 ## Checks
@@ -27,6 +28,7 @@ S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x] 
 - The real numbers are as Ryan reported them; no real file or database was read. No real-data step.
 
 ## Open issues and questions
+- CLAUDE.md:15 still says "measurably worse" without D152's caveat; outside the review brief.
 - src/gcwrapped/classifier/verdict.py:61: the two-arm winner has no caller with two arms; D151 and D152 do not say whether it stays.
 - src/gcwrapped/metrics.py:39: the non-unit count includes encoder tests only where the group is installed.
 - With the same model, prompt and retrieval method, answer-eval B and the grading run had different outcome counts (METRICS.md); one run's interval does not cover that variation.
