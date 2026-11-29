@@ -21,6 +21,13 @@ dev = [
     "hypothesis==6.170.15",
     # Presidio, spaCy and the model: dev-group only, so the Airflow image (--no-dev) never gets them.
     {include-group = "redaction"},
+    # scikit-learn for `make classifier-eval`: dev-group only too.
+    {include-group = "classifier"},
+]
+classifier = [
+    "numpy",
+    "scikit-learn",
+    "threadpoolctl",
 ]
 dbt = [
     "dbt-postgres>=1.10",
@@ -56,9 +63,18 @@ python_version = "3.12"
 files = ["src", "tests", "scripts"]
 plugins = ["pydantic.mypy"]
 
-# pandas ships no type information; streamlit is only installed with the dashboard group.
+# pandas and scikit-learn ship no type information; streamlit is only installed with the dashboard
+# group.
 [[tool.mypy.overrides]]
-module = ["pandas", "pandas.*", "streamlit", "streamlit.*"]
+module = [
+    "pandas",
+    "pandas.*",
+    "sklearn",
+    "sklearn.*",
+    "streamlit",
+    "streamlit.*",
+    "threadpoolctl",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

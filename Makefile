@@ -15,7 +15,7 @@ IGNORE_WAREHOUSE = --ignore=tests/test_dashboard_warehouse.py
 COMPOSE = docker compose --env-file "$(ENV_FILE)"
 DASHBOARD_URL = http://localhost:$(or $(DASHBOARD_PORT),8501)
 
-.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync
+.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync
 
 # Install every dependency group `make e2e`, the dbt targets and the dashboard need (`uv sync` alone drops them).
 sync:
@@ -232,6 +232,15 @@ tag-compare:
 tag-promote:
 	@test -n "$(MODEL)" || { echo "error: set MODEL=<id> (make tag-promote MODEL=<id>)"; exit 1; }
 	@uv run gcw tag-promote --model $(MODEL)
+
+# Tagger classifier (D144-D147): train on the promoted model's tags, score on the hand labels under
+# the leakage-safe split, print the pre-registered verdict. Starts only the db service; needs a
+# built, embedded warehouse (make embed) and the promoted model's stored tag-eval predictions.
+# SYNTHETIC=1 means gcw_dev only, the committed synthetic labels, in-memory stand-ins for the
+# teacher tags and LLM predictions, and a temporary directory. Real-data runs are Ryan's:
+# make classifier-eval ENV_FILE=<env file outside the repo>
+classifier-eval:
+	@uv run gcw classifier-eval $(if $(filter 1,$(SYNTHETIC)),--synthetic)
 
 # Local embeddings and retrieval (D102-D104). The model is fetched once with
 # `make llm-model MODEL=qwen3-embedding-0.6b-q8_0`. embed starts only the db and embed services,

@@ -12,6 +12,7 @@ import pytest
 
 from gcwrapped import docker, eval_all
 from gcwrapped.answers import commands as answers
+from gcwrapped.classifier import commands as classifier
 from gcwrapped.config import get_database_settings
 from gcwrapped.dashboard import services as dashboard_services
 from gcwrapped.docker import (
@@ -151,6 +152,7 @@ def test_without_a_docker_binary_there_is_nothing_to_ask(fake_docker: FakeDocker
 COMMANDS: list[tuple[str, Callable[[], int]]] = [
     ("tag", lambda: tagging.run_tag()),
     ("tag-eval", lambda: tagging.run_tag_eval(model.MODEL_ID, synthetic=True)),
+    ("classifier-eval", lambda: classifier.run_classifier_eval(synthetic=True)),
     ("embed", lambda: retrieval.run_embed(synthetic=True)),
     ("retrieval-eval", lambda: retrieval.run_retrieval_eval("vector", synthetic=True)),
     ("answer-eval", lambda: answers.run_answer_eval(synthetic=True)),

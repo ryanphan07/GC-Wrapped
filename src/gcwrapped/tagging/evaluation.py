@@ -269,7 +269,10 @@ class CompareResult:
         return self.b_mps / self.a_mps if self.a_mps > 0 else None
 
 
-def _difference(gold: Sequence[str], a: scoring.Predictions, b: scoring.Predictions) -> Difference:
+def paired_difference(
+    gold: Sequence[str], a: scoring.Predictions, b: scoring.Predictions
+) -> Difference:
+    """Accuracy of `b` minus accuracy of `a`, with its paired bootstrap interval (D92)."""
     acc_a, acc_b = scoring.accuracy(gold, a), scoring.accuracy(gold, b)
     interval = scoring.bootstrap_interval(
         lambda i: scoring.accuracy(gold, b, i) - scoring.accuracy(gold, a, i), len(gold)
@@ -290,8 +293,10 @@ def compare(
         raise NoScorableLabelsError
     a = [rows_a[m] for m in ids]
     b = [rows_b[m] for m in ids]
-    topic = _difference([labels[m][0] for m in ids], [r.topic for r in a], [r.topic for r in b])
-    sentiment = _difference(
+    topic = paired_difference(
+        [labels[m][0] for m in ids], [r.topic for r in a], [r.topic for r in b]
+    )
+    sentiment = paired_difference(
         [labels[m][1] for m in ids], [r.sentiment for r in a], [r.sentiment for r in b]
     )
     a_mps = scoring.messages_per_second([r.seconds for r in a])
