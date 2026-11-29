@@ -9,16 +9,19 @@ S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x] 
 - METRICS.md: four Tagger classifier rows for Ryan's real run at 6521180: arm a topic accuracy 0.362 against the LLM's 0.462, difference -0.101 [-0.176, -0.025], verdict fails (margin).
 - docs/decisions.md: D152 (as given) and D153 (classifier-eval's LLM p50 is the stored predictions file's; it differs from the cd95e19 row because the file holds another tag-eval run's timings, which run is not determined from code).
 - README.md: "Tagger classifier (Phase 4)" section, no numbers. CLAUDE.md: Phase 4 and burst plan.
+- METRICS.md: dbt and pytest count rows at 8c147e2 (PR #64).
 - session_id is thread_id || ':s' || session_index (dbt/models/intermediate/int_messages_sessionized.sql:62), so it is unique across threads: classifier/arms.py:47 grouping CV folds by it alone merges nothing. No issue opened.
 - Resolved: no lighter encoder is planned (D152).
 
 ## Deviations from brief
 - D152's header got the date, as the other entries have; the p50 note is its own entry, D153. The computed p50 ratio is cut after six decimals.
+- Two commits, since the count rows cite the first one and the PR number. Auto mode gave no verdict on the first git commit (the RTK hook rewrote it); it was resubmitted once with the hook's exact input, as the notice said.
 
 ## Checks
 - make lint pass. make test: 1262 passed, 1 skipped (encoder group not installed), 337 deselected.
 - Script over the four new METRICS rows: 72 values from the brief's lines; the 3 it flagged are tails of identifiers the rows hold in full (embed version, model id, verdict file name).
-- No file under src/, tests/, dbt/, the Makefile or CI changed. Integration tests not run locally.
+- make metrics (gcw_dev, 8c147e2): dbt 21 models, 201 data tests, 15 unit tests, 239 buildable nodes; pytest 1262 unit + 368 non-unit collected.
+- No file under src/, tests/, dbt/, the Makefile or CI changed. Integration tests and dbt build not run locally.
 
 ## Not verified
 - The real numbers are as Ryan reported them; no real file or database was read. No real-data step.

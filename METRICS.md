@@ -34,6 +34,7 @@ Every value must be an exact number with its source (`raw.load_runs`, dbt output
 | pytest integration tests on the same tree, llm and embed up | 271 passed, 0 skipped | 2026-11-25 | make test-integration, run by Ryan on the synthetic stack with llm and embed up | a22d573 |
 | Real pipeline rerun on the pilot eval day (idempotent): rows parsed 10796, inserted 0; dbt build PASS=239 WARN=0 ERROR=0; pipeline seconds 189.11 | 2026-11-27 | make real-ingest ENV_FILE=<real env>, run by Ryan in his own terminal on main, aggregates only | c5df684 |
 | pytest tests collected | 1207 unit + 350 non-unit | 2026-11-28 | make metrics (default .env, gcw_dev), run by Ryan | 634b0b5 |
+| pytest tests collected | 1262 unit + 368 non-unit | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code, optional encoder group not installed | 8c147e2 (PR #64) |
 
 raw.load_runs durations from 2026-11-05 runs (0.00 / 0.01 s) were wrong (bug fixed later); not recorded.
 
@@ -62,6 +63,13 @@ Commit citations (D73): merges are squashes, so a PR-branch commit is cited as "
 | dbt seed count | 1 | 2026-11-28 | make metrics (default .env, gcw_dev), run by Ryan | 634b0b5 |
 | dbt hook count | 1 | 2026-11-28 | make metrics (default .env, gcw_dev), run by Ryan | 634b0b5 |
 | dbt buildable nodes | 239 | 2026-11-28 | make metrics (default .env, gcw_dev), run by Ryan | 634b0b5 |
+| dbt model count | 21 | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
+| dbt data test count (generic + singular) | 201 (196 generic, 5 singular) | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
+| dbt unit test count | 15 | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
+| dbt source count | 6 | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
+| dbt seed count | 1 | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
+| dbt hook count | 1 | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
+| dbt buildable nodes | 239 | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code | 8c147e2 (PR #64) |
 
 ## Tagging eval
 
