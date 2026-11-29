@@ -201,6 +201,38 @@ class AskSettings(_HostSettings):
         ).get_secret_value()
 
 
+class ServeSettings(_HostSettings):
+    """Serve mode's connection (D154): the gcw_serve role, never the pipeline's credentials."""
+
+    gcw_db_name: str
+    gcw_serve_password: SecretStr = Field(min_length=1)
+    postgres_host: str = DEFAULT_HOST
+    postgres_port: int = 5432
+
+    def serve_database_url(self) -> str:
+        """Never log it: it contains the password."""
+        return resolve_url(
+            SecretStr(""),
+            user="gcw_serve",
+            password=self.gcw_serve_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            dbname=self.gcw_db_name,
+        ).get_secret_value()
+
+
+class GoLiveSettings(_HostSettings):
+    """What the go-live targets read (D154, D155). Empty means not set.
+
+    Plain strings, checked by `gcwrapped.serve.commands`: a validation error would echo the value.
+    """
+
+    gcw_serve_port: str = "8601"
+    gcw_public_url: str = ""  # overrides the host `tailscale status` reports
+    gcw_invite_file: str = ""  # outside the repo on real data: names and tokens
+    gcw_owner_member: str = ""  # the owner's member id, left out of usage counts
+
+
 class PasswordSettings(_HostSettings):
     """Every password the env file holds, so that gcw_ask's can be required to be its own
     (D127). Empty means unset."""

@@ -72,6 +72,7 @@ jobs:
           -c "DROP SCHEMA IF EXISTS raw CASCADE"
           -c "DROP SCHEMA IF EXISTS analytics CASCADE"
           -c "DROP SCHEMA IF EXISTS staging CASCADE"
+          -c "DROP SCHEMA IF EXISTS serve CASCADE"
           -c "DROP TABLE IF EXISTS schema_migrations"
       - run: uv run gcw migrate
       # The generator writes the synthetic consent ledger only when GCW_CONSENT_LEDGER is set (it is
@@ -91,7 +92,8 @@ jobs:
         run: |
           uv run gcw consent-load --no-start
           make dbt-build
-      # Dashboard queries, permission-denied checks for gcw_reader and gcw_ask, the Streamlit AppTest.
+      # Dashboard queries, permission-denied checks for gcw_reader, gcw_ask and gcw_serve, the
+      # Streamlit AppTest.
       - run: make test-warehouse
       # D89: tagging against a stub llama.cpp server (schema-valid JSON, no model is ever downloaded).
       # Loads the synthetic consent ledger, tags every local-eligible message, and a rerun tags none.
@@ -424,9 +426,43 @@ jobs:
           test "$raw" -gt 0
           grep -qx "messages scanned: $raw" redaction-audit.log
           if grep -qi sentinel redaction-audit.log; then echo "sentinel string in audit output"; exit 1; fi
+      # D154: serve mode as go-live starts it, without a tunnel: the built image, gcw_serve over the
+      # compose network and the views dbt built. The pages themselves are run by the AppTests.
+      - name: Serve mode (go-live, a link, the logs, go-dark)
+        run: |
+          make go-live ENV_FILE="$ENV_FILE" SYNTHETIC=1 TUNNEL=0 2>&1 | tee golive.log; test "${PIPESTATUS[0]}" -eq 0
+          grep -qx "go-live: ok" golive.log
+          grep -qx "serve: up" golive.log
+          grep -qE "^links issued: [1-9][0-9]*$" golive.log
+          invite="/tmp/gcw-synthetic-eval-$(id -u)/invite-links.csv"
+          test "$(stat -c '%a' "$invite")" = 600
+          link="$(tail -n 1 "$invite" | awk -F, '{print $NF}')"
+          token="${link##*k=}"
+          test "${#token}" -eq 43
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$link")" = 200
+          serve() { docker compose --env-file "$ENV_FILE" --profile serve "$@"; }
+          test "$(serve port serve 8501)" = 127.0.0.1:8601
+          printf '%s' "$token" | serve exec -T serve uv run --no-sync python -c '
+          import sys
+          from gcwrapped.config import ServeSettings
+          from gcwrapped.serve import access
+          hashed = access.token_hash(sys.stdin.read())
+          rows = access.read(ServeSettings().serve_database_url(), hashed, *access.SCOPES).rows
+          assert len(rows["serve_wrapped"]) == 1 and rows["serve_leaderboard"]
+          '
+          test "$(serve exec -T serve sh -c 'env | grep -cE "^(POSTGRES_USER|POSTGRES_PASSWORD|DATABASE_URL|GCW_READER_PASSWORD|GCW_ASK_PASSWORD|GCW_LLM_URL|GCW_EMBED_URL)=" || true')" -eq 0
+          test "$(serve exec -T serve getent hosts checkip.amazonaws.com | awk '{print $1}')" = 127.0.0.1
+          serve logs --no-color serve db > serve.log
+          grep -q "URL: http://localhost:8501" serve.log
+          if grep -qF -- "$token" serve.log golive.log; then echo "a link token in a log or in target output"; exit 1; fi
+          if grep -qi sentinel golive.log; then echo "sentinel string in go-live output"; exit 1; fi
+          make go-dark ENV_FILE="$ENV_FILE" SYNTHETIC=1 2>&1 | tee godark.log; test "${PIPESTATUS[0]}" -eq 0
+          grep -qx "go-dark: ok" godark.log
+          test "$(docker compose --env-file "$ENV_FILE" exec -T db psql -U gcw -d gcw_dev -tA -c 'SELECT count(*) FROM serve.serve_links')" -eq 0
+          test -z "$(serve ps --status running --services | grep -x serve || true)"
       - name: Compose logs on failure
         if: failure()
-        run: docker compose --env-file "$ENV_FILE" logs --no-color --tail=80 db dashboard
+        run: docker compose --env-file "$ENV_FILE" --profile serve logs --no-color --tail=80 db dashboard serve
 
   # D100: the production prompt and client score the committed synthetic labels with the smallest
   # Qwen3.5 model on every PR; the job fails if topic or sentiment accuracy is below the committed

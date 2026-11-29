@@ -73,8 +73,23 @@ models:
       # No grant at all: dim_members, fct_reactions, fct_messages, fct_message_eligibility and
       # fct_message_text (every sender, D128) and fct_message_tags (per-message labels; the
       # aggregates above are what the dashboard reads).
+    # Serve mode's views (D154), in the schema migration 010 made. gcw_serve reads the ones listed
+    # here and in gcwrapped.serve.role; serve_counted_messages has no grant. Add one only together
+    # with its check in tests/serve_relations_are_consented.sql and its column allowlist.
+    serve:
+      +materialized: view
+      +schema: serve
+      serve_daily: &serve_grant
+        +grants:
+          select: ['gcw_serve']
+      serve_hours: *serve_grant
+      serve_leaderboard: *serve_grant
+      serve_links: *serve_grant
+      serve_thread: *serve_grant
+      serve_wrapped: *serve_grant
 
 # Table grants alone are not enough: the role also needs USAGE on the schema to see the tables.
-# analytics only; neither role is ever granted anything on staging. Idempotent, safe every build.
+# No role here is ever granted anything on staging. Idempotent, safe every build.
 on-run-end:
   - "grant usage on schema analytics to gcw_reader, gcw_ask"
+  - "grant usage on schema serve to gcw_serve"

@@ -23,7 +23,13 @@ PRIVATE_DIR_NAME = "gcw-private"
 PORT_VARS = ("POSTGRES_PORT", "POSTGRES_HOST_PORT")
 URL_VARS = ("DATABASE_URL", "DASHBOARD_DATABASE_URL")
 # ENV_FILE is also a data path, but it resolves against the working directory (as config.py does).
-PATH_VARS = ("GCW_LANDING_HOST_DIR", "GCW_LANDING_DIR", "GCW_LOG_DIR", "GCW_CONSENT_LEDGER")
+PATH_VARS = (
+    "GCW_LANDING_HOST_DIR",
+    "GCW_LANDING_DIR",
+    "GCW_LOG_DIR",
+    "GCW_CONSENT_LEDGER",
+    "GCW_INVITE_FILE",
+)
 GUARDED_VARS = (
     *PORT_VARS,
     *URL_VARS,

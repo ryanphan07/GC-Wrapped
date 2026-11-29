@@ -15,6 +15,7 @@ import psycopg
 import pytest
 import streamlit as st
 from psycopg import errors
+from psycopg.conninfo import make_conninfo
 from streamlit import net_util
 from streamlit.testing.v1 import AppTest
 
@@ -22,6 +23,8 @@ from ask_permissions import assert_reads_only_the_listed_relations, assert_write
 from gcwrapped.config import get_dashboard_settings
 from gcwrapped.dashboard import ask, ask_role, queries
 from gcwrapped.db import database_url
+from gcwrapped.serve import role as serve_role
+from test_serve_integration import ALLOWED_COLUMNS
 
 pytestmark = pytest.mark.warehouse
 
@@ -346,3 +349,68 @@ def test_app_runs_without_exceptions(reader_url: str, monkeypatch: pytest.Monkey
     assert [m.label for m in at.metric] == ["Messages", "Members", "Sessions", "Median reply time"]
     assert len(at.selectbox) == 1
     get_dashboard_settings.cache_clear()
+
+
+# --- serve mode (D154) on the built warehouse ----------------------------------------------------
+
+
+def test_a_dbt_build_alone_grants_gcw_serve_its_views() -> None:
+    # In CI nothing else has granted anything in gcw_dev when this runs: these grants are dbt's.
+    with psycopg.connect(database_url()) as conn:
+        for view in serve_role.VIEWS:
+            row = conn.execute(
+                "SELECT has_table_privilege('gcw_serve', %s, 'SELECT'), "
+                "has_schema_privilege('gcw_serve', 'serve', 'USAGE')",
+                (f"serve.{view}",),
+            ).fetchone()
+            assert row == (True, True), view
+
+
+@pytest.fixture
+def serve_url() -> str:
+    password = serve_role.new_password()  # a running dev serve needs make serve-up again
+    serve_role.ensure(database_url(), password)
+    settings = get_dashboard_settings()
+    return make_conninfo(
+        settings.dashboard_database_url.get_secret_value(), user="gcw_serve", password=password
+    )
+
+
+def test_gcw_serve_reads_the_serving_views_only(serve_url: str) -> None:
+    with psycopg.connect(serve_url) as conn:
+        rows = conn.execute(
+            "SELECT n.nspname || '.' || c.relname FROM pg_class AS c "
+            "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+            "WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') "
+            "AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' "
+            "AND has_schema_privilege(n.oid, 'USAGE') "
+            "AND has_any_column_privilege(c.oid, 'SELECT')"
+        ).fetchall()
+    assert {name for (name,) in rows} == {f"serve.{view}" for view in serve_role.VIEWS}
+    for relation in ("raw.messages", "enrich.message_tags", "staging.stg_instagram__messages"):
+        with psycopg.connect(serve_url) as conn, pytest.raises(errors.InsufficientPrivilege):
+            conn.execute(f"SELECT 1 FROM {relation} LIMIT 1")
+
+
+def test_the_built_serving_views_have_the_allowed_columns_and_no_message_text(
+    serve_url: str,
+) -> None:
+    with psycopg.connect(database_url()) as conn:
+        columns = conn.execute(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'serve' AND table_name = ANY(%s)",
+            (list(serve_role.VIEWS),),
+        ).fetchall()
+        texts = conn.execute(
+            "SELECT DISTINCT content FROM staging.stg_instagram__messages "
+            "WHERE length(content) >= 12"
+        ).fetchall()
+        members = conn.execute("SELECT count(*) FROM serve.serve_wrapped").fetchone()
+    found = {view: {c for t, c in columns if t == view} for view in serve_role.VIEWS}
+    assert found == ALLOWED_COLUMNS
+    assert texts and members is not None and members[0] > 0
+    with psycopg.connect(serve_url) as conn:
+        shown = "".join(
+            str(conn.execute(f"SELECT * FROM serve.{view}").fetchall()) for view in serve_role.VIEWS
+        )
+    assert not [1 for (text,) in texts if text in shown]

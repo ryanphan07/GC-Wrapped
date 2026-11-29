@@ -1,6 +1,6 @@
 # GC Wrapped
 
-GC Wrapped turns an Instagram group-chat export into a Postgres warehouse (dbt), tags messages by topic and sentiment, answers questions about the chat with citations to the source messages, and shows the result in a Streamlit dashboard: chat activity, a per-member "Wrapped" card and an Ask page. All model work runs on one machine with llama.cpp, model work on message text needs each sender's opt-in, and model and retrieval choices are measured against eval rules written down before the runs. It is a local application: nothing is deployed, and the quickstart runs on synthetic data.
+GC Wrapped turns an Instagram group-chat export into a Postgres warehouse (dbt), tags messages by topic and sentiment, answers questions about the chat with citations to the source messages, and shows the result in a Streamlit dashboard: chat activity, a per-member "Wrapped" card and an Ask page. All model work runs on one machine with llama.cpp, model work on message text needs each sender's opt-in, and model and retrieval choices are measured against eval rules written down before the runs. It is a local application: nothing is hosted elsewhere, and the quickstart runs on synthetic data. An optional [go-live](#go-live-phase-4) shows two read-only pages from the same machine.
 
 ## Architecture
 
@@ -102,6 +102,10 @@ Grading generates the answers again, since answers are never stored (D112), so i
 
 **Verdict.** The classifier failed the margin: its topic accuracy is below the LLM's and the interval of the difference stays below zero (D152 says how far that reading holds). It passed the other two checks and is much faster at inference, which does not count the embedding it reuses. The LLM tagger stays and nothing is promoted (D152). A second arm, a small fine-tuned encoder, was dropped before any eval because it failed its pre-registered fit check on this laptop's memory (D151). The numbers are in METRICS.md under [Tagger classifier](METRICS.md#tagger-classifier).
 
+## Go-live (Phase 4)
+
+Serve mode lets each member see their own results through a private link, over [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), which relays encrypted traffic to the laptop, where TLS ends ([D154](docs/decisions.md#d154--2026-11-29--go-live-burst-3-per-member-invite-links-over-tailscale-funnel-activity-and-wrapped-only)). A link opens its member's Wrapped card and the Activity of their thread; no served page or view holds message text, and the Ask page and models are not part of it. The serve app is separate from the local dashboard, connects as a role that reads only the serving views, and records which link loaded which page and when. What will be counted was fixed before launch ([D155](docs/decisions.md#d155--2026-11-29--usage-metrics-for-the-go-live-window-fixed-before-launch)). The threat model and every command are in [docs/golive.md](docs/golive.md). On synthetic data, without Tailscale: `make go-live SYNTHETIC=1 TUNNEL=0`, then `make go-dark SYNTHETIC=1`.
+
 ## Privacy
 
 - **Thread allowlist.** Ingestion is deny by default. It loads only thread IDs listed in `GCW_THREAD_ALLOWLIST`, fails if the list is empty, and has no bypass. Threads are selected by folder name before any file inside is opened. The format survey tools (`make inspect`, `make parse-check`) are the exception: they read a whole export, print aggregates and store nothing.
@@ -132,7 +136,7 @@ After `consent-load`, search, answers, new tagging runs and Wrapped cards alread
 | | `consent-prune APPLY=1` (D101, D105) | `purge-unlisted CONFIRM=1` (D91, D106) |
 |---|---|---|
 | Applies to | messages that are no longer eligible | threads no longer on the allowlist |
-| Deletes | tag rows; embedding rows whose window includes such a message; and, in `GCW_LABEL_DIR`, the hand tag labels, question gold references (and questions left without gold or source), stored tag, retrieval and answer eval rows, and hand grades that refer to one | raw messages with their reactions, tag rows, embedding rows and consent rows of those threads |
+| Deletes | tag rows; embedding rows whose window includes such a message; and, in `GCW_LABEL_DIR`, the hand tag labels, question gold references (and questions left without gold or source), stored tag, retrieval and answer eval rows, and hand grades that refer to one; the invite links and usage rows of a member who may no longer be served (D154) | raw messages with their reactions, tag rows, embedding rows and consent rows of those threads |
 | Keeps | the raw messages and reactions; dbt tables until the next build; the consent ledger; ID-only sample and skip files; experiment verdicts; the consent priority list | load-run records; the consent ledger CSV; everything in `GCW_LABEL_DIR`; the export files |
 
 - An old-format retrieval or answer eval file that refers to an ineligible message is deleted whole (D118).

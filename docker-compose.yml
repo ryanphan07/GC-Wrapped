@@ -96,6 +96,65 @@ services:
       retries: 12
       start_period: 10s
 
+  # Serve mode (D154): Activity and Wrapped for one member per private link, the only service a
+  # tunnel may publish. Its own service and port, behind the `serve` profile, so no other target
+  # starts it and the dashboard above (Ask included) is never what gets published. It connects as
+  # gcw_serve with a password `gcw serve-up` makes for that start, and gets no other credential and
+  # no model URL. The Streamlit flags override .streamlit/config.toml for a public address:
+  # websocket connections only under this machine's names or a Tailscale one, no error details,
+  # developer menu or help links, and small message sizes.
+  serve:
+    profiles: ["serve"]
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: gcw-dashboard
+    command:
+      - uv
+      - run
+      - --no-sync
+      - streamlit
+      - run
+      - dashboard/serve.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --server.allowedHosts=localhost
+      - --server.allowedHosts=127.0.0.1
+      - --server.allowedHosts=*.ts.net
+      - --server.enableXsrfProtection=true
+      - --server.enableCORS=true
+      - --server.maxMessageSize=5
+      - --server.maxUploadSize=1
+      - --server.fileWatcherType=none
+      - --client.showErrorDetails=none
+      - --client.showErrorLinks=false
+      - --client.toolbarMode=minimal
+      - --client.disableDataExport=true
+      - --browser.gatherUsageStats=false
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GCW_DB_NAME: ${GCW_DB_NAME:?set GCW_DB_NAME in the env file}
+      GCW_SERVE_PASSWORD: ${GCW_SERVE_PASSWORD:-}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+    extra_hosts:
+      - "checkip.amazonaws.com:127.0.0.1"
+    ports:
+      - "127.0.0.1:${GCW_SERVE_PORT:-8601}:8501"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://localhost:8501/_stcore/health', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   # Local llama.cpp server for tagging (D89, D90). CPU image pinned by digest. Behind the `llm`
   # profile, so `make up`, `make e2e` and CI never start it; `make tag` names it explicitly. The
   # model file is mounted read-only from GCW_MODEL_DIR (`make llm-model` puts it there); the file and

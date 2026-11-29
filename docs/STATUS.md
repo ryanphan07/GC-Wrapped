@@ -1,39 +1,40 @@
 # Status
-Last session: 2026-11-29 — Phase 4 Burst 2: the real classifier result is recorded (fails the margin, D152)
+Last session: 2026-11-29 — Phase 4 Burst 3: serve mode with per-member links, built and tested on synthetic data (D154-D156)
 
 ## Phase & state
-Phase 4 (D144): Burst 1 and its record are done; the LLM tagger stays and nothing is promoted. Only the optional go-live is left. Phase 3 results are in METRICS.md.
-S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x]  go-live (optional) [ ]
+Phase 4 (D144): the classifier is done (D152). Go-live is built, not live: Ryan's phone check, the real go-live and the window are left.
+S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x]  go-live: build [x]  phone check [ ]  live [ ]  window [ ]  usage recorded [ ]
 
 ## Done this session
-- METRICS.md: four Tagger classifier rows for Ryan's real run at 6521180: arm a topic accuracy 0.362 against the LLM's 0.462, difference -0.101 [-0.176, -0.025], verdict fails (margin).
-- docs/decisions.md: D152 (as given) and D153 (classifier-eval's LLM p50 is the stored predictions file's; it differs from the cd95e19 row because the file holds another tag-eval run's timings, which run is not determined from code).
-- README.md: "Tagger classifier (Phase 4)" section, no numbers. CLAUDE.md: Phase 4 and burst plan.
-- METRICS.md: dbt and pytest count rows at 8c147e2 (PR #64).
-- session_id is thread_id || ':s' || session_index (dbt/models/intermediate/int_messages_sessionized.sql:62), so it is unique across threads: classifier/arms.py:47 grouping CV folds by it alone merges nothing. No issue opened.
-- Resolved: no lighter encoder is planned (D152).
-- Review fixes: the classifier-eval intervals and paired difference resample single messages, not sessions or threads (src/gcwrapped/tagging/scoring.py:101; n is the message count, src/gcwrapped/tagging/evaluation.py:216 and :277). D152 and README now say how far "measurably worse" holds; D152's leakage sentence is weakened; the p50 ratio reads "about 6200"; CLAUDE.md marks B2 done. README's METRICS.md#tagger-classifier anchor matches the heading.
+- migrations/010_serve.sql, dbt/models/serve/, dbt/tests/serve_relations_are_consented.sql, dbt_project.yml: role gcw_serve, link/usage/window tables, serving views.
+- src/gcwrapped/serve/, dashboard/serve.py, dashboard/serve_views/: token gate, one access function, links, usage summary, Tailscale wrapper, targets.
+- docker-compose.yml (`serve` service), Makefile, cli.py, config.py, consent_prune.py, .env.example, CI e2e step; docs/golive.md, README, D154-D156.
+- CLAUDE.md: go-live, commands; the "measurably worse" wording now carries D152's caveat (open issue resolved).
 
 ## Deviations from brief
-- D152's header got the date, as the other entries have; the p50 note is its own entry, D153. The computed p50 ratio is given as about 6200, the arm a p50 having three significant figures. As briefed, D152 and one METRICS row, both new in unmerged PR #64, were edited in place.
-- Two commits, since the count rows cite the first one and the PR number. Auto mode gave no verdict on the first git commit (the RTK hook rewrote it); it was resubmitted once with the hook's exact input, as the notice said.
+- Member = (thread, display name); no cross-thread mapping exists, so one link per thread-member, not per person; a shared name carries its thread ID in the invite file. usage-summary counts and excludes the owner by display name (D156).
+- Not met, not possible: PostgreSQL lets gcw_serve change its own settings and password (confirmed on gcw_dev). Each serve-up resets both.
+- Denied by the auto mode classifier ([Undermining Oversight]): installing a headless browser (Playwright, in the scratchpad), wanted to see a link render in a real browser and list the page's requests. Not done another way.
+- The session holds the token's hash, not the member id. No page element had message text to remove; serve pages drop the thread and member pickers. A request with no token counts as refused.
+- Additions: own `serve` service and port; real data must set a non-default GCW_SERVE_PORT; serve-up generates gcw_serve's password and revokes PUBLIC CONNECT/TEMPORARY on every database of the cluster (gcw_reader, gcw_ask granted by name); two consent-prune lines; make down stops serve; test guard also checks GCW_INVITE_FILE.
 
-## Checks
-- make lint pass. make test: 1262 passed, 1 skipped (encoder group not installed), 337 deselected.
-- Script over the four new METRICS rows: 72 values from the brief's lines; the 3 it flagged are tails of identifiers the rows hold in full (embed version, model id, verdict file name).
-- make metrics (gcw_dev, 8c147e2): dbt 21 models, 201 data tests, 15 unit tests, 239 buildable nodes; pytest 1262 unit + 368 non-unit collected.
-- No file under src/, tests/, dbt/, the Makefile or CI changed. Integration tests and dbt build not run locally.
+## Checks (working tree, before commit)
+- make lint pass. make test 1326 passed, 1 skipped. make test-integration 382 passed, 7 skipped. make test-warehouse 34 passed, 1 skipped. make dbt-build PASS=265 ERROR=0. make metrics: 28 models, 219 data tests, 15 unit tests, 265 nodes; pytest 1326 unit + 423 non-unit.
+- make go-live SYNTHETIC=1 TUNNEL=0, exit 0: "serve-up: ok / eligible members: 12 / active links before: 0 / links issued: 12 / active links missing from the invite file: 0 / links in the invite file: 12 / invite-links: ok / tunnel: skipped (TUNNEL=0) / serve: up / tunnel: tailscale CLI not found / links active: 12 / last usage event: none / go-live: ok"
+- make go-dark: "links revoked: 12 / revoke-all: ok / tunnel: tailscale CLI not found / tunnel-down: ok / serve-down: ok / go-dark: ok". After serve-up again, the old link got the refusal page (AppTest inside the container; a link showed its card and Activity there before go-dark).
+- make usage-summary SYNTHETIC=1, planted log: "links issued: 3 / active members, total: 3 / days 1-7: 2 / days 8-14: 2 / page loads, activity: 2 / wrapped: 3 / refused requests: 2 / usage-summary: ok" (labels shortened here).
+- Serve container: token in no serve or db log line; websocket 101 for local and ts.net host/origin, 403 for a foreign host or origin; index.html has no external src/href.
 
 ## Not verified
-- The real numbers are as Ryan reported them; no real file or database was read. No real-data step.
+- No real browser opened a page, so rendering and the browser's outbound requests are unchecked. No Tailscale: command syntax is from its docs; the `funnel status --json` shape is assumed (a mismatch fails tunnel-up closed); Funnel reaching a Docker port in WSL is untried.
+- Nothing ran on real data. The real warehouse needs make real-ingest (new views) before go-live (PR block).
 
 ## Open issues and questions
-- CLAUDE.md:15 still says "measurably worse" without D152's caveat; outside the review brief.
-- src/gcwrapped/classifier/verdict.py:61: the two-arm winner has no caller with two arms; D151 and D152 do not say whether it stays.
-- src/gcwrapped/metrics.py:39: the non-unit count includes encoder tests only where the group is installed.
-- With the same model, prompt and retrieval method, answer-eval B and the grading run had different outcome counts (METRICS.md); one run's interval does not cover that variation.
-- A migration that alters or drops enrich.message_embeddings must drop analytics.ask_message_embeddings first. Ask is unavailable while dbt rebuilds the views. Gaps in session_id/session_index show sessions with no opted-in message; reply times use others' timestamps (D125). gcw_ask keeps PUBLIC rights in other databases and can change its own settings until the next dashboard-up. The CI tag-eval gate varies between runs.
-- Swap often exceeds 256 MiB here at start: a WSL restart before eval-all is still advised (D126). After a failed eval-all do not compare by hand. consent_priorities.csv is never pruned. No promote or re-ingest between grading sessions; a reworded question keeps its grade; revocation plus consent-prune removes eval and grade rows. A worst-case prompt would likely exceed 600 s. tests/synthetic/instagram.py:297 "call ended" misses dbt/seeds/instagram_placeholder_patterns.csv:11.
+- .claude/settings.json denies and CLAUDE.md's never-connect ports do not cover the real serve port (8602 in the PR block): Ryan to add.
+- Serve: no rate limit; /_stcore/health and /_stcore/metrics are public; pages can be framed; consent-prune leaves a revoked member's invite-file row until the next invite-links.
+- src/gcwrapped/classifier/verdict.py:61: two-arm winner has no two-arm caller. src/gcwrapped/metrics.py:39: non-unit count includes encoder tests only where installed. answer-eval B and grading had different outcome counts (METRICS.md). CI tag-eval gate varies between runs.
+- A migration altering enrich.message_embeddings must drop analytics.ask_message_embeddings first; Ask is unavailable while dbt rebuilds. session_id gaps and reply times show others' timestamps (D125). gcw_ask can change its own settings and, until a serve-up, keeps PUBLIC rights in other databases.
+- Swap often exceeds 256 MiB (restart WSL before eval-all, D126); after a failed eval-all do not compare by hand. consent_priorities.csv is never pruned. No promote or re-ingest between grading sessions; a reworded question keeps its grade. A worst-case prompt would likely exceed 600 s. tests/synthetic/instagram.py:297 "call ended" misses dbt/seeds/instagram_placeholder_patterns.csv:11.
 
 ## Suggested next session
-Optional Burst 3 go-live per D144 (Activity and Wrapped only, through a tunnel, Ask off), only after Ryan confirms the consent text members agreed to covers serving pages that way.
+None until the window ends; then a short session that records the usage rows in METRICS.md.
