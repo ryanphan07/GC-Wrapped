@@ -32,11 +32,17 @@ def _url() -> str:
     return ServeSettings().serve_database_url()
 
 
+def _stop() -> NoReturn:
+    st.stop()
+    # Never reached. mypy cannot know that where streamlit is not installed (the lint job).
+    raise AssertionError
+
+
 def _unavailable(exc: Exception) -> NoReturn:
     """Type name only: a driver or validation message can quote a hash or a password."""
     log.error("serve data unavailable (%s)", type(exc).__name__)
     st.error(UNAVAILABLE)
-    st.stop()
+    _stop()
 
 
 def _refuse() -> NoReturn:
@@ -52,7 +58,7 @@ def _refuse() -> NoReturn:
     st.title("GC Wrapped")
     st.text(REFUSED)
     st.text(OPT_OUT)
-    st.stop()
+    _stop()
 
 
 def load(*views: str) -> access.Served:

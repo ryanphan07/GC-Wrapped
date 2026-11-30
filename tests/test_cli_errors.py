@@ -103,8 +103,12 @@ def test_real_commands_do_not_echo_a_bad_setting(command: str, tmp_path: Path) -
 
 
 # Modules that cannot be imported in every environment, skipped by name: the dashboard queries
-# need pandas, which only the optional `dashboard` dependency group installs.
-OPTIONAL_IMPORTS = {"gcwrapped.dashboard.queries": "pandas"}
+# need pandas and serve mode's session gate needs streamlit, which only the optional `dashboard`
+# dependency group installs.
+OPTIONAL_IMPORTS = {
+    "gcwrapped.dashboard.queries": "pandas",
+    "gcwrapped.serve.session": "streamlit",
+}
 
 IMPORT_ALL = """
 import importlib, pkgutil, sys
