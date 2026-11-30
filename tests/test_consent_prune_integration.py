@@ -114,6 +114,8 @@ def test_with_nobody_revoked_the_only_ineligible_label_is_the_declined_senders(
         "questions left with no gold: 0",
         "prediction rows to prune: 0",
         "old-format eval files to delete: 0",
+        "invite links to prune: 0",
+        "usage rows to prune: 0",
         "mode: dry run",
         "consent-prune: ok",
     ]
@@ -137,6 +139,8 @@ def test_a_dry_run_reports_what_a_revocation_leaves_behind_and_changes_nothing(
         "questions left with no gold: 2",  # q1 (source gone) and q4
         "prediction rows to prune: 3",
         "old-format eval files to delete: 0",
+        "invite links to prune: 0",
+        "usage rows to prune: 0",
         "mode: dry run",
         "consent-prune: ok",
     ]
@@ -167,7 +171,7 @@ def test_apply_removes_every_derived_record_and_a_rerun_finds_nothing(
 
     for apply in (False, True):  # a rerun reports zero everywhere, in either mode
         again = _run(capsys, apply=apply)
-        assert again[1:9] == [
+        assert again[1:11] == [
             "ineligible messages with derived records: 0",
             "tags to prune: 0",
             "embedding rows to prune: 0",
@@ -176,6 +180,8 @@ def test_apply_removes_every_derived_record_and_a_rerun_finds_nothing(
             "questions left with no gold: 0",
             "prediction rows to prune: 0",
             "old-format eval files to delete: 0",
+            "invite links to prune: 0",
+            "usage rows to prune: 0",
         ]
 
 

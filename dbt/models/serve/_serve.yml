@@ -1,0 +1,68 @@
+version: 2
+
+sources:
+  - name: serve
+    schema: serve
+    tables:
+      - name: links
+        description: Invite links (migration 010). Token hashes and member keys only.
+
+models:
+  - name: serve_counted_messages
+    description: >
+      The messages serve mode may count (local_ok, D128), with the name each sender may be shown
+      under (their own only while consent is yes, D154). No grant, no message text.
+    columns:
+      - name: message_key
+        data_tests: [unique, not_null]
+      - name: member_group
+        description: The member key if the sender may be named, else empty (all of "Others").
+        data_tests: [not_null]
+
+  - name: serve_thread
+    description: One row per thread with the Activity page's totals.
+    columns:
+      - name: thread_id
+        data_tests: [unique, not_null]
+
+  - name: serve_daily
+    description: Counted messages per thread and local day.
+    columns:
+      - name: thread_id
+        data_tests: [not_null]
+      - name: activity_date
+        data_tests: [not_null]
+
+  - name: serve_hours
+    description: Counted messages per thread and local hour.
+    columns:
+      - name: thread_id
+        data_tests: [not_null]
+      - name: hour_of_day
+        data_tests: [not_null]
+
+  - name: serve_leaderboard
+    description: >
+      One row per thread and member whose consent is yes, plus one "Others" row per thread for the
+      other counted senders.
+    columns:
+      - name: thread_id
+        data_tests: [not_null]
+      - name: member_name
+        data_tests: [not_null]
+
+  - name: serve_wrapped
+    description: >
+      mart_member_wrapped for members whose consent is yes. A row here is what makes a member
+      eligible for an invite link.
+    columns:
+      - name: member_key
+        data_tests: [unique, not_null]
+
+  - name: serve_links
+    description: Active links of eligible members; what a request's token hash is looked up in.
+    columns:
+      - name: link_id
+        data_tests: [unique, not_null]
+      - name: token_sha256
+        data_tests: [unique, not_null]

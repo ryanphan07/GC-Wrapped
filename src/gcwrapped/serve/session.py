@@ -1,0 +1,98 @@
+"""The served app's session gate (D154), the only Streamlit code under src/.
+
+`gate` runs on every script run, before any page: it takes `?k=` off the address bar, keeps only the
+token's hash in session state and stops with the refusal page unless that hash opens a link. Pages
+get their rows through `load`, which asks `access.read` again, so a revoked link stops working on
+the next click.
+
+Nothing is cached across sessions, and the log gets exception type names only.
+"""
+
+import logging
+from typing import NoReturn
+
+import streamlit as st
+
+from gcwrapped.config import ServeSettings
+from gcwrapped.serve import access
+
+PARAM = "k"
+LINK = "gcw_link"  # the token's sha256
+PAGE = "gcw_page"  # the last page counted
+COUNTED_REFUSAL = "gcw_refused"
+
+REFUSED = "This link does not work. Open your private link again, or message Ryan."
+OPT_OUT = "To opt out, message Ryan."
+UNAVAILABLE = "This page could not be loaded. Try again later, or message Ryan."
+
+log = logging.getLogger("gcwrapped.serve")
+
+
+def _url() -> str:
+    return ServeSettings().serve_database_url()
+
+
+def _stop() -> NoReturn:
+    st.stop()
+    # Never reached. mypy cannot know that where streamlit is not installed (the lint job).
+    raise AssertionError
+
+
+def _unavailable(exc: Exception) -> NoReturn:
+    """Type name only: a driver or validation message can quote a hash or a password."""
+    log.error("serve data unavailable (%s)", type(exc).__name__)
+    st.error(UNAVAILABLE)
+    _stop()
+
+
+def _refuse() -> NoReturn:
+    """The one page for a missing, unknown or revoked token. Counted once per session."""
+    st.session_state.pop(LINK, None)
+    st.session_state.pop(PAGE, None)
+    if not st.session_state.get(COUNTED_REFUSAL):
+        try:
+            access.record(_url())
+            st.session_state[COUNTED_REFUSAL] = True
+        except Exception as exc:
+            log.error("usage not recorded (%s)", type(exc).__name__)
+    st.title("GC Wrapped")
+    st.text(REFUSED)
+    st.text(OPT_OUT)
+    _stop()
+
+
+def load(*views: str) -> access.Served:
+    """The session's link's rows of `views`; stops with the refusal page if it opens nothing."""
+    held = st.session_state.get(LINK)
+    if not isinstance(held, str):
+        _refuse()
+    try:
+        return access.read(_url(), held, *views)
+    except access.Refused:
+        _refuse()
+    except Exception as exc:
+        _unavailable(exc)
+
+
+def gate() -> None:
+    if PARAM in st.query_params:
+        hashed = access.token_hash(st.query_params[PARAM])
+        st.query_params.clear()
+        # A new token replaces whatever the session held, working or not.
+        st.session_state.pop(LINK, None)
+        st.session_state.pop(PAGE, None)
+        if hashed is not None:
+            st.session_state[LINK] = hashed
+    load()
+
+
+def loaded(page: str, link_id: int) -> None:
+    """Count a page load (D155) after it rendered: on opening it or switching to it, not on the
+    reruns a widget causes."""
+    if st.session_state.get(PAGE) == page:
+        return
+    try:
+        access.record(_url(), link_id, page)
+        st.session_state[PAGE] = page
+    except Exception as exc:  # the visitor keeps the page; the log says it was not counted
+        log.error("usage not recorded (%s)", type(exc).__name__)

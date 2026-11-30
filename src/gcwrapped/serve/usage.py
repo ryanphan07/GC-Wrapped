@@ -1,0 +1,93 @@
+"""`make usage-summary`: the D155 counts, and no other.
+
+- The window is 14 days from the first successful go-live; days 1-7 are its first seven 24-hour
+  periods, days 8-14 the other seven. Nothing outside it is counted, except that "links issued"
+  counts every link made before it ended.
+- People are told apart by display name, the one identity shared across threads (D64): someone with
+  links in two threads is one active member, and two people with one name count once, so the count
+  of members can fall short but a person under one name is never counted twice.
+- The owner (GCW_OWNER_MEMBER) is excluded under every link their display name has.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+import psycopg
+
+WEEK = timedelta(days=7)
+WINDOW = 2 * WEEK
+
+
+class NoWindow(Exception):
+    """No successful go-live has started the window."""
+
+
+class UnknownOwner(Exception):
+    """GCW_OWNER_MEMBER matches no member. Counting on would count the owner as a user."""
+
+
+@dataclass(frozen=True)
+class Link:
+    link_id: int
+    person: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class Event:
+    link_id: int | None  # None: a refused request
+    page: str | None
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Summary:
+    links_issued: int
+    active_total: int
+    active_first_week: int
+    active_second_week: int
+    activity_loads: int
+    wrapped_loads: int
+    refused: int
+
+
+def summarize(
+    start: datetime, owner: str, links: Iterable[Link], events: Iterable[Event]
+) -> Summary:
+    end = start + WINDOW
+    others = {x.link_id: x for x in links if x.person != owner}
+    window = [e for e in events if start <= e.at < end]
+    loads = [(others[e.link_id].person, e) for e in window if e.link_id in others]
+    first = {person for person, e in loads if e.at < start + WEEK}
+    second = {person for person, e in loads if e.at >= start + WEEK}
+    return Summary(
+        links_issued=sum(x.created_at < end for x in others.values()),
+        active_total=len(first | second),
+        active_first_week=len(first),
+        active_second_week=len(second),
+        activity_loads=sum(e.page == "activity" for _, e in loads),
+        wrapped_loads=sum(e.page == "wrapped" for _, e in loads),
+        refused=sum(e.link_id is None for e in window),
+    )
+
+
+def read(url: str, owner_member: str) -> Summary:
+    with psycopg.connect(url) as conn:
+        names: dict[str, str] = dict(
+            conn.execute("SELECT DISTINCT member_key, sender_name FROM analytics.fct_messages")
+        )
+        if owner_member not in names:
+            raise UnknownOwner
+        window = conn.execute("SELECT started_at FROM serve.go_live").fetchone()
+        if window is None:
+            raise NoWindow
+        links = [
+            # A member who left the warehouse keeps their key as their name.
+            Link(link_id, names.get(str(member)) or str(member), created)
+            for link_id, member, created in conn.execute(
+                "SELECT link_id, member_key, created_at FROM serve.links"
+            )
+        ]
+        events = [Event(*row) for row in conn.execute("SELECT link_id, page, at FROM serve.usage")]
+    return summarize(window[0], names[owner_member], links, events)

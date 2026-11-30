@@ -12,10 +12,10 @@ Context is cleared after every session. Anything not written into the repo is lo
 - main is protected: all changes go through a PR.
 
 ## Current phase
-Phase 4 (tagger classifier, D144-D147): the current phase. A classifier trained on the promoted LLM tagger's topic and sentiment tags is scored only on the hand labels under a leakage-safe split (D145), against a pre-registered win rule (D147). The one arm is logistic regression on the stored vectors; the fine-tuned encoder arm failed its fit check and is dropped (D151). Burst 1 is complete: on the real hand labels the classifier was measurably worse than the LLM on topic accuracy and failed the D147 margin, so the LLM tagger stays (D152). Nothing is promoted: using a winner in `fct_message_tags` needs its own decision. All of it stays local and $0 (D84).
+Phase 4 (tagger classifier, D144-D147): the current phase. A classifier trained on the promoted LLM tagger's topic and sentiment tags is scored only on the hand labels under a leakage-safe split (D145), against a pre-registered win rule (D147). The one arm is logistic regression on the stored vectors; the fine-tuned encoder arm failed its fit check and is dropped (D151). Burst 1 is complete: on the real hand labels the classifier scored below the LLM on topic accuracy (D152 says how far that reading holds) and failed the D147 margin, so the LLM tagger stays (D152). Nothing is promoted: using a winner in `fct_message_tags` needs its own decision. All of it stays local and $0 (D84).
 Phase 3 (RAG + privacy + deploy): the burst is complete; deploy and the usage window are deferred (D119), and next steps are in `docs/STATUS.md`. S5 (embeddings, vector and hybrid retrieval, retrieval eval; D102-D108), S6 (answers with citations from the local model, the retrieval corpus guard, the promoted retrieval method, `make ask` and the automatic answer eval; D109-D114), S6a (answer diagnostics and eval reporting fixes; D115-D118) and the burst finish (S6b hand grading, the answer prompt A/B, `make eval-all`, the Wrapped mart and the dashboard's Ask and Wrapped pages; D119-D123 and later) were built on synthetic data; the real embedding job, retrieval and answer evals and hand grading have since run (METRICS.md). Win rules are pre-registered in `docs/decisions.md`: hybrid retrieval becomes the default only if it clears D104, answer prompt B only if it clears D121. Phase 2 (Enrichment + evals) is complete; its decisions are D69-D101 in `docs/decisions.md`, its results are in METRICS.md and its checklist is in `docs/STATUS.md`. The eval score is reported automatically on every change (the CI eval gate, D100). During the burst (D84) all model work is local and costs $0: llama.cpp for tagging and answers, a local embedding model; a hosted provider fails closed unless the D76 NER gate (P2-2b) has passed.
 Phase 1 (Pipeline) is complete: parse Instagram DMs (Meta "Download your information" export, JSON format) → clean/dedupe → Postgres `raw` schema → dbt models with tests → Airflow landing-zone DAG → Streamlit dashboard, run end to end with one command. Messenger and TikTok are possible later platforms; iMessage is out (no Mac).
-Not yet in scope: analysis of image/video content, a second platform, any hosted LLM or embedding API (D84). The app is the local Streamlit dashboard (D119, D123); the tunnel deploy is later, leisure work.
+Not yet in scope: analysis of image/video content, a second platform, any hosted LLM or embedding API (D84). The app is the local Streamlit dashboard (D119, D123); the only thing served beyond this machine is the Burst 3 serve mode (Activity and Wrapped over Tailscale Funnel, D154, D156; docs/golive.md).
 
 ## Privacy rules (hard requirements)
 - You are a third-party API. Real chat data must never enter your context.
@@ -42,7 +42,7 @@ Model commands (tag, tag-eval, embed, retrieval-eval, retrieval-misses, answer-i
 Every retrieval-eval and answer-eval pass, alone or in eval-all, prints available memory and swap in use at its start and end, is refused if more than 256 MiB of swap is in use (`failed at memory (SwapInUse)`) and fails, storing nothing, if swap grew by more than 256 MiB (`(SwapGrew)`); answer-eval also restarts the llm service first. The limits are fixed (D126). answer-eval and ask print invalid outputs per fixed reason.
 ```
 make sync                       # uv sync --group dbt --group dashboard (plain uv sync drops them)
-make up / make down             # docker compose (Postgres); down also stops the llm and embed profile services
+make up / make down             # docker compose (Postgres); down also stops the llm, embed and serve profile services (not a tunnel: tunnel-down)
 make synth                      # generate synthetic exports
 make test                       # unit tests
 make test-integration           # needs Postgres up (gcw_dev)
@@ -52,12 +52,20 @@ make lint                       # ruff + mypy
 make dbt-deps / make dbt-build  # against gcw_dev only
 make airflow-up                  # Airflow UI :8080
 make dashboard-up                # starts db, llm (promoted model), embed and the Streamlit dashboard on 127.0.0.1 (activity, Wrapped and Ask pages, D123), and creates or updates gcw_ask (D127): needs GCW_ASK_PASSWORD, unlike every other password in the env file, and a built warehouse. Real-data runs are Ryan's; never ask for what its pages show.
+make serve-up [SYNTHETIC=1]      # serve mode (D154): starts db and the `serve` service only, on 127.0.0.1:GCW_SERVE_PORT, and sets gcw_serve up with a new password; needs a built warehouse. Real-data runs of this and every target below are Ryan's; never ask for a link, a member id or what a page shows.
+make serve-down / serve-status [SYNTHETIC=1]  # stop the serve container / serve and tunnel up or down, working links, last usage time; fixed lines
+make invite-links [SYNTHETIC=1]  # a link for each eligible member without one; names, ids and links go to GCW_INVITE_FILE (outside the repo, mode 0600; SYNTHETIC=1: a temporary directory), counts to the terminal
+make revoke-link MEMBER=<id> / revoke-all [SYNTHETIC=1]  # revoke one member's link / every link
+make tunnel-up / tunnel-down / tunnel-status  # Tailscale Funnel for the serve port only; refuses without the CLI. Never run these: Ryan installs and logs in to Tailscale
+make go-live [SYNTHETIC=1] [TUNNEL=0]  # serve-up, invite-links, tunnel-up, serve-status; the first success starts the D155 usage window; TUNNEL=0 needs SYNTHETIC=1
+make go-dark [SYNTHETIC=1]       # revoke-all, tunnel-down, serve-down, each tried even if an earlier one fails
+make usage-summary [SYNTHETIC=1]  # the D155 counts and nothing else; refuses if GCW_OWNER_MEMBER is unset or unknown, or no window has started
 make e2e [ENV_FILE=...]         # one-command end to end
 make consent-template / consent-load  # per-sender consent ledger (GCW_CONSENT_LEDGER): create/extend, then validate + load
 make redaction-audit            # redact all ingested messages in memory, aggregate counts only. You run it only with the default .env; real-data runs are Ryan's.
 make metrics                    # aggregate counts report. You run it only with the default .env; real-data runs are Ryan's.
 make purge-unlisted [CONFIRM=1]  # delete warehouse rows of threads not in GCW_THREAD_ALLOWLIST (D91); dry run unless CONFIRM=1; counts only. Real-data runs are Ryan's.
-make consent-prune [APPLY=1]    # remove everything derived from messages no longer eligible (D101, D105): tags, embedding rows, hand-label rows, question gold, stored tag and retrieval predictions, answer-eval rows and hand grades in GCW_LABEL_DIR (a retrieval or answers file in an old format is deleted whole if it refers to an ineligible message, D118); dry run unless APPLY=1; counts only. Real-data runs are Ryan's.
+make consent-prune [APPLY=1]    # remove everything derived from messages no longer eligible (D101, D105): invite links and usage rows of members no longer servable (D154), tags, embedding rows, hand-label rows, question gold, stored tag and retrieval predictions, answer-eval rows and hand grades in GCW_LABEL_DIR (a retrieval or answers file in an old format is deleted whole if it refers to an ineligible message, D118); dry run unless APPLY=1; counts only. Real-data runs are Ryan's.
 make text-audit                 # aggregate counts per Instagram placeholder pattern and of the remaining user text (D95); never text. Real-data runs are Ryan's.
 make consent-coverage            # aggregate consent coverage; private priority list to GCW_LABEL_DIR (never printed). Real-data runs are Ryan's.
 make label-tags / label-questions / label-summary  # hand labeling (D86): interactive, needs GCW_LABEL_DIR outside the repo. Real-data runs are Ryan's; never read GCW_LABEL_DIR for a real run.
@@ -93,7 +101,7 @@ Model changes follow the D93 protocol (arms per D98: A Qwen3.5-4B, B Qwen3.5-2B;
 Phase 4 (D144), one session per brief; the brief decides scope.
 - B1: done. S1a (split, classifier arm (a), `make classifier-eval`), S1b (encoder fit check; it failed, so arm (b) is dropped, D151) and Ryan's single real run of `make classifier-eval` (arm (a) fails the margin, D152).
 - B2: done (PR #64): results recorded in METRICS.md, README and decisions (D152, D153).
-- B3, optional: go-live per D144 (Activity and Wrapped pages only, through a tunnel, Ask off, only if the consent text members agreed to covers serving pages that way).
+- B3: in progress (D154, D155). Serve mode and its targets are built on synthetic data (D156); Ryan's phone check, the real `make go-live`, the usage window and its usage rows are left.
 
 Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (D119).
 

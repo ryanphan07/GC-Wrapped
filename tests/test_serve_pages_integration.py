@@ -1,0 +1,284 @@
+"""Serve mode's pages (D154), run by Streamlit's AppTest against gcw_test as gcw_serve.
+
+Streamlit is in the dashboard dependency group (`make sync`), which the unit-test job lacks.
+"""
+
+import json
+import logging
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("streamlit")
+
+from streamlit.testing.v1 import AppTest
+
+from gcwrapped.serve import access, links, session
+from serve_support import (
+    ANA,
+    BO,
+    CY,
+    LEE,
+    NIA,
+    OWNER,
+    SENTINEL,
+    T1,
+    T2,
+    TEXT,
+    ZED,
+    Warehouse,
+    member_key,
+    served,
+)
+from test_serve_integration import BASE, _issue
+
+__all__ = ["served"]  # a fixture, used by name
+
+pytestmark = pytest.mark.integration
+
+REPO = Path(__file__).resolve().parents[1]
+APP = REPO / "dashboard" / "serve.py"
+ACTIVITY = "serve_views/activity.py"
+WRAPPED = "serve_views/wrapped.py"
+ANA1, ANA2 = member_key(T1, ANA), member_key(T2, ANA)
+BO1, CY2 = member_key(T1, BO), member_key(T2, CY)
+
+
+@pytest.fixture
+def tokens(served: Warehouse, tmp_path: Path) -> dict[str, str]:
+    return _issue(served, tmp_path / "invite.csv")
+
+
+def _open(token: str | None = None, **params: str) -> AppTest:
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    if token is not None:
+        app.query_params["k"] = token
+    for name, value in params.items():
+        app.query_params[name] = value
+    return app.run()
+
+
+def _page(app: AppTest, page: str) -> AppTest:
+    return app.switch_page(page).run()
+
+
+def _everything(app: AppTest) -> str:
+    """Every string the page put on screen, tables and charts' data included."""
+    elements = (*app.title, *app.text, *app.markdown, *app.caption, *app.error, *app.info,
+                *app.exception, *app.subheader)  # fmt: skip
+    shown = [str(e.value) for e in elements]
+    shown += [f"{m.label} {m.value}" for m in app.metric]
+    shown += [str(d.value.to_dict("records")) for d in app.dataframe]
+    return "\n".join(shown)
+
+
+def _refusal_page(app: AppTest) -> list[tuple[str, str]]:
+    assert not app.exception and not app.metric and not app.dataframe and not app.error
+    elements = (*app.title, *app.text, *app.markdown, *app.caption, *app.subheader, *app.info)
+    assert len(app.main.children) == len(elements)  # nothing else is on the page
+    return [(type(e).__name__, str(e.value)) for e in elements]
+
+
+def _names(app: AppTest) -> list[str]:
+    return [str(name) for name in app.dataframe[0].value["member"]]
+
+
+def _usage(warehouse: Warehouse) -> list[tuple[object, ...]]:
+    return warehouse.execute(
+        "SELECT l.member_key, u.page, u.outcome FROM serve.usage AS u "
+        "LEFT JOIN serve.links AS l USING (link_id) ORDER BY u.at"
+    )
+
+
+def test_a_link_shows_its_members_card_and_their_threads_activity(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    app = _open(tokens[ANA1])
+    assert not app.exception and not app.error
+    assert app.title[0].value == "Wrapped"
+    card = [e.value for e in app.text]
+    assert card[0] == ANA and "Messages sent: 5" in card[1]
+    assert session.OPT_OUT in [c.value for c in app.caption]
+    assert "k" not in app.query_params  # off the address bar once it is checked
+    for other in (BO, CY, OWNER, LEE):
+        assert other not in _everything(app)
+
+    app = _page(app, ACTIVITY)
+    assert not app.exception and not app.error
+    assert app.title[0].value == "Activity"
+    assert [(m.label, m.value) for m in app.metric][:2] == [("Messages", "14"), ("Members", "4")]
+    # consent yes by name, most messages first; consent local only as Others, last
+    assert _names(app) == [ANA, BO, OWNER, "Others"]
+    assert session.OPT_OUT in [c.value for c in app.caption]
+    shown = _everything(app)
+    for hidden in (CY, LEE, NIA, ZED, TEXT):
+        assert hidden not in shown
+    assert not app.selectbox and not app.text_input and not app.chat_input and not app.button
+
+
+def test_the_other_thread_is_another_link(served: Warehouse, tokens: dict[str, str]) -> None:
+    app = _page(_open(tokens[CY2]), ACTIVITY)
+    assert _names(app) == [CY, ANA, OWNER]
+    assert BO not in _everything(app)
+
+
+@pytest.mark.parametrize("name", ["member_id", "member", "member_key", "thread_id", "link_id"])
+def test_other_query_parameters_choose_nothing(
+    served: Warehouse, tokens: dict[str, str], name: str
+) -> None:
+    other = T2 if name == "thread_id" else CY2
+    app = _open(tokens[BO1], **{name: other})
+    assert next(e.value for e in app.text) == BO
+    app.query_params[name] = other
+    app = _page(app, ACTIVITY)
+    assert CY not in _everything(app)
+    # and without a link they open nothing at all
+    assert _refusal_page(_open(None, **{name: other})) == _refusal_page(_open(None))
+
+
+@pytest.mark.parametrize("held", [CY2, "0" * 64, "", 1, None])
+def test_a_changed_session_value_reaches_nobody(
+    served: Warehouse, tokens: dict[str, str], held: object
+) -> None:
+    app = _open(tokens[BO1])
+    app.session_state[session.LINK] = held
+    app = app.run()
+    assert [e.value for e in app.text] == [session.REFUSED, session.OPT_OUT]
+
+
+def test_session_values_naming_a_member_are_ignored(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    app = _open(tokens[BO1])
+    for name in ("member_key", "member_id", "thread_id", "link_id", session.PAGE):
+        app.session_state[name] = CY2
+    app = app.run()
+    assert next(e.value for e in app.text) == BO
+    assert CY not in _everything(_page(app, ACTIVITY))
+
+
+def test_a_new_token_replaces_the_session_and_a_bad_one_ends_it(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    app = _open(tokens[BO1])
+    app.query_params["k"] = tokens[CY2]  # whoever holds a link may open it
+    assert next(e.value for e in app.run().text) == CY
+    app.query_params["k"] = "x" * 43
+    assert [e.value for e in app.run().text] == [session.REFUSED, session.OPT_OUT]
+    assert [e.value for e in app.run().text] == [session.REFUSED, session.OPT_OUT]
+
+
+def test_missing_unknown_malformed_and_revoked_tokens_get_one_page(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    links.revoke(served.url, ANA1)
+    pages = [
+        _refusal_page(_open(token))
+        for token in (None, "x" * 43, "short", "", tokens[ANA1], access.token_hash(tokens[BO1]))
+    ]
+    assert all(page == pages[0] for page in pages)
+    assert [value for _, value in pages[0]] == ["GC Wrapped", session.REFUSED, session.OPT_OUT]
+
+
+@pytest.mark.parametrize("change", ["revoked", "consent"])
+def test_a_link_stops_working_on_the_next_click(
+    served: Warehouse, tokens: dict[str, str], change: str
+) -> None:
+    app = _open(tokens[ANA1])
+    if change == "revoked":
+        links.revoke(served.url, ANA1)
+    else:
+        served.consent(T1, ANA, "local")
+    app = _page(app, ACTIVITY)
+    assert [e.value for e in app.text] == [session.REFUSED, session.OPT_OUT]
+    assert not app.metric and not app.dataframe
+
+
+def test_usage_counts_page_loads_and_one_refusal_per_session(
+    served: Warehouse,
+    tokens: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    app = _open(tokens[ANA1])
+    app = app.run()  # a rerun of the same page is not another load
+    app = _page(app, ACTIVITY).run()
+    app = _page(app, WRAPPED)
+    _open("x" * 43).run().run()
+    assert _usage(served) == [
+        (ANA1, "wrapped", "ok"),
+        (ANA1, "activity", "ok"),
+        (ANA1, "wrapped", "ok"),
+        (None, None, "refused"),
+    ]
+    out = capfd.readouterr()
+    logged = caplog.text + out.out + out.err
+    stored = str(served.execute("SELECT * FROM serve.usage"))
+    for secret in (tokens[ANA1], access.token_hash(tokens[ANA1]), "x" * 43, SENTINEL, BASE):
+        assert str(secret) not in logged and str(secret) not in stored
+    assert tokens[ANA1] not in repr(app.session_state._state._state)
+
+
+def test_a_database_failure_shows_a_fixed_message_and_logs_the_type_only(
+    served: Warehouse,
+    tokens: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("GCW_SERVE_PASSWORD", f"{SENTINEL}-wrong")
+    app = _open(tokens[ANA1])
+    assert not app.exception
+    assert [e.value for e in app.error] == [session.UNAVAILABLE]
+    assert "OperationalError" in caplog.text
+    for secret in (SENTINEL, tokens[ANA1], str(access.token_hash(tokens[ANA1]))):
+        assert secret not in caplog.text and secret not in _everything(app)
+
+
+_IMPORTS = """
+import json, sys
+from streamlit.testing.v1 import AppTest
+
+app = AppTest.from_file(sys.argv[1], default_timeout=60)
+app.query_params["k"] = sys.argv[2]
+app.run()
+app.switch_page("serve_views/activity.py").run()
+refused = []
+for page in ("views/ask.py", "views/activity.py", "views/wrapped.py"):
+    try:
+        app.switch_page(page)
+    except ValueError:
+        refused.append(page)
+modules = sorted(m for m in sys.modules if m.split(".")[0] == "gcwrapped")
+print(json.dumps({"title": app.title[0].value, "refused": refused, "modules": modules}))
+"""
+
+
+def test_the_ask_page_and_model_clients_are_never_loaded(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    """In a fresh interpreter, so that no other test's imports are seen."""
+    done = subprocess.run(
+        [sys.executable, "-c", _IMPORTS, str(APP), tokens[ANA1]],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    result: dict[str, Any] = json.loads(done.stdout.splitlines()[-1])
+    assert result["title"] == "Activity"
+    assert result["refused"] == ["views/ask.py", "views/activity.py", "views/wrapped.py"]
+    assert set(result["modules"]) == {
+        "gcwrapped",
+        "gcwrapped.config",
+        "gcwrapped.dashboard",
+        "gcwrapped.dashboard.wrapped",
+        "gcwrapped.labeling",
+        "gcwrapped.labeling.terminal",
+        "gcwrapped.serve",
+        "gcwrapped.serve.access",
+        "gcwrapped.serve.session",
+    }

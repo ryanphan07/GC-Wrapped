@@ -15,7 +15,7 @@ IGNORE_WAREHOUSE = --ignore=tests/test_dashboard_warehouse.py
 COMPOSE = docker compose --env-file "$(ENV_FILE)"
 DASHBOARD_URL = http://localhost:$(or $(DASHBOARD_PORT),8501)
 
-.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync
+.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync serve-up serve-down serve-status invite-links revoke-link revoke-all tunnel-up tunnel-down tunnel-status go-live go-dark usage-summary
 
 # Install every dependency group `make e2e`, the dbt targets and the dashboard need (`uv sync` alone drops them).
 sync:
@@ -25,9 +25,10 @@ up:
 	mkdir -p data/landing data/archive
 	$(COMPOSE) up -d --wait
 
-# Also stops the llm and embed services: compose leaves profile services alone unless named.
+# Also stops the llm, embed and serve services: compose leaves profile services alone unless named.
+# A tunnel is not compose's: make tunnel-down (or go-dark) turns that off.
 down:
-	$(COMPOSE) --profile llm --profile embed down
+	$(COMPOSE) --profile serve --profile llm --profile embed down
 
 # Airflow UI on http://localhost:8080. Mounts GCW_LANDING_HOST_DIR (default data/landing) read-only.
 airflow-up:
@@ -347,3 +348,48 @@ grade-answers:
 
 grade-summary:
 	@uv run gcw grade-summary $(if $(filter 1,$(SYNTHETIC)),--synthetic)
+
+# Go-live (D154, D155; docs/golive.md): Activity and Wrapped for one member per private link, over
+# Tailscale Funnel. serve-up starts only the db and the `serve` compose service, on
+# 127.0.0.1:GCW_SERVE_PORT (default 8601), the one port a tunnel may publish. invite-links writes
+# new links to GCW_INVITE_FILE (outside the repo, mode 0600). Every target prints fixed lines only.
+# SYNTHETIC=1 means gcw_dev only and a temporary invite file; go-live TUNNEL=0 (SYNTHETIC=1 only)
+# needs no Tailscale. Real-data runs are Ryan's: make go-live ENV_FILE=<env file outside the repo>
+SYNTHETIC_FLAG = $(if $(filter 1,$(SYNTHETIC)),--synthetic)
+
+serve-up:
+	@uv run gcw serve-up $(SYNTHETIC_FLAG)
+
+serve-down:
+	@uv run gcw serve-down
+
+serve-status:
+	@uv run gcw serve-status $(SYNTHETIC_FLAG)
+
+invite-links:
+	@uv run gcw invite-links $(SYNTHETIC_FLAG)
+
+revoke-link:
+	@test -n "$(MEMBER)" || { echo "revoke-link: refused: set MEMBER=<id>"; exit 1; }
+	@uv run gcw revoke-link --member "$(MEMBER)" $(SYNTHETIC_FLAG)
+
+revoke-all:
+	@uv run gcw revoke-all $(SYNTHETIC_FLAG)
+
+tunnel-up:
+	@uv run gcw tunnel-up
+
+tunnel-down:
+	@uv run gcw tunnel-down
+
+tunnel-status:
+	@uv run gcw tunnel-status
+
+go-live:
+	@uv run gcw go-live $(SYNTHETIC_FLAG) $(if $(filter 0,$(TUNNEL)),--no-tunnel)
+
+go-dark:
+	@uv run gcw go-dark $(SYNTHETIC_FLAG)
+
+usage-summary:
+	@uv run gcw usage-summary $(SYNTHETIC_FLAG)

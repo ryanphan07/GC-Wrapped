@@ -41,6 +41,7 @@ from gcwrapped.parsers.instagram import (
 )
 from gcwrapped.retrieval import commands as retrieval
 from gcwrapped.runs import latest_run
+from gcwrapped.serve import commands as serve
 from gcwrapped.tagging import commands as tagging
 from gcwrapped.tagging.model import MODEL_ID as DEFAULT_MODEL_ID
 
@@ -58,6 +59,50 @@ _NO_DB_CONFIG = (
     "error: database not configured (set GCW_DB_NAME, POSTGRES_USER, POSTGRES_PASSWORD; "
     "DATABASE_URL, if set, must name the same database)"
 )
+
+
+_SERVE_TARGETS = {
+    "serve-up": "start the db and the serve-mode dashboard (D154)",
+    "serve-down": "stop the serve-mode dashboard",
+    "serve-status": "serve and tunnel up or down, active links, last usage event",
+    "invite-links": "issue a link to every eligible member without one (GCW_INVITE_FILE)",
+    "revoke-link": "revoke one member's link",
+    "revoke-all": "revoke every link",
+    "tunnel-up": "publish the serve port with Tailscale Funnel",
+    "tunnel-down": "turn the public address off",
+    "tunnel-status": "whether the serve port is published",
+    "go-live": "serve-up, invite-links, tunnel-up, serve-status",
+    "go-dark": "revoke-all, tunnel-down, serve-down",
+    "usage-summary": "the D155 usage counts and nothing else",
+}
+
+
+def _serve(args: argparse.Namespace) -> int:
+    match args.command:
+        case "serve-up":
+            return serve.run_serve_up(synthetic=args.synthetic)
+        case "serve-down":
+            return serve.run_serve_down()
+        case "serve-status":
+            return serve.run_serve_status(synthetic=args.synthetic)
+        case "invite-links":
+            return serve.run_invite_links(synthetic=args.synthetic)
+        case "revoke-link":
+            return serve.run_revoke_link(args.member, synthetic=args.synthetic)
+        case "revoke-all":
+            return serve.run_revoke_all(synthetic=args.synthetic)
+        case "tunnel-up":
+            return serve.run_tunnel_up()
+        case "tunnel-down":
+            return serve.run_tunnel_down()
+        case "tunnel-status":
+            return serve.run_tunnel_status()
+        case "go-live":
+            return serve.run_go_live(synthetic=args.synthetic, use_tunnel=not args.no_tunnel)
+        case "go-dark":
+            return serve.run_go_dark(synthetic=args.synthetic)
+        case _:
+            return serve.run_usage_summary(synthetic=args.synthetic)
 
 
 def _no_op() -> None:
@@ -294,6 +339,18 @@ def build_parser() -> argparse.ArgumentParser:
         "dashboard-services",
         help="start the db, llm (promoted model) and embed services the dashboard needs",
     )
+    for name, text in _SERVE_TARGETS.items():
+        target = sub.add_parser(name, help=text)
+        if name not in ("serve-down", "tunnel-up", "tunnel-down", "tunnel-status"):
+            target.add_argument(
+                "--synthetic", action="store_true", help="refuse any database but gcw_dev"
+            )
+        if name == "revoke-link":
+            target.add_argument("--member", required=True, metavar="ID", help="a member id")
+        if name == "go-live":
+            target.add_argument(
+                "--no-tunnel", action="store_true", help="with --synthetic: this machine only"
+            )
     llm_model = sub.add_parser(
         "llm-model", help="download a registered model file, checking its sha256"
     )
@@ -550,6 +607,8 @@ def _run(argv: Sequence[str] | None) -> int:
         return eval_all.run(synthetic=args.synthetic)
     if args.command == "eval-provenance":
         return eval_provenance.run(synthetic=args.synthetic)
+    if args.command in _SERVE_TARGETS:
+        return _serve(args)
     if args.command == "dashboard-services":
         return dashboard_services.run()
     if args.command == "consent-template":

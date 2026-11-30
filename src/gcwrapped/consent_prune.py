@@ -17,6 +17,9 @@ from their messages must leave every store, not just be hidden:
   - rows of grades/*.csv (hand grades, D120) whose cited messages include an ineligible one, or
     whose question is no longer in questions.csv after the pruning above. Counted with the
     prediction rows.
+  - invite links and their usage rows (serve.links, serve.usage, D154) of a member who may no
+    longer be served: consent no longer yes, or no eligible message left. The invite file is not
+    rewritten here; the next invite-links drops the revoked member's row.
 Ids-only files (the frozen samples, skips.csv) and experiment verdicts (numbers only) are untouched.
 
 A retrieval or answers file in an old format (the strict reader rejects it, but every row's message
@@ -60,6 +63,7 @@ from gcwrapped.metrics import ALLOWED_DATABASES, UnexpectedDatabaseError
 from gcwrapped.migrate import migrate
 from gcwrapped.retrieval import evaluation as retrieval
 from gcwrapped.retrieval.search import PRUNE_EMBEDDINGS_SQL
+from gcwrapped.serve import links
 from gcwrapped.tagging import evaluation
 from gcwrapped.tagging.runner import PRUNE_SQL
 
@@ -81,6 +85,8 @@ SHAPES = (
     r"questions left with no gold: \d+",
     r"prediction rows to prune: \d+",
     r"old-format eval files to delete: \d+",
+    r"invite links to prune: \d+",
+    r"usage rows to prune: \d+",
     r"mode: (dry run|applied)",
     r"consent-prune: ok",
 )
@@ -139,6 +145,8 @@ class PruneResult:
     questions_without_gold: int
     prediction_rows: int
     old_format_files: int
+    invite_links: int
+    usage_rows: int
     applied: bool
 
 
@@ -317,6 +325,7 @@ def prune(url: str, label_dir: Path, *, apply: bool) -> PruneResult:
         tags = conn.execute(PRUNE_SQL).rowcount
         embeddings = conn.execute(PRUNE_EMBEDDINGS_SQL).fetchall()
         embedded = {str(key) for (keys,) in embeddings for key in keys}
+        invite_links, usage_rows = links.prune(conn)
         if apply:
             conn.commit()
             for write in plan.writes:
@@ -332,6 +341,8 @@ def prune(url: str, label_dir: Path, *, apply: bool) -> PruneResult:
         questions_without_gold=plan.questions_without_gold,
         prediction_rows=plan.prediction_rows,
         old_format_files=plan.old_format_files,
+        invite_links=invite_links,
+        usage_rows=usage_rows,
         applied=apply,
     )
 
@@ -347,6 +358,8 @@ def render(database: str, result: PruneResult) -> list[str]:
         f"questions left with no gold: {result.questions_without_gold}",
         f"prediction rows to prune: {result.prediction_rows}",
         f"old-format eval files to delete: {result.old_format_files}",
+        f"invite links to prune: {result.invite_links}",
+        f"usage rows to prune: {result.usage_rows}",
         f"mode: {'applied' if result.applied else 'dry run'}",
         f"{COMMAND}: ok",
     ]
