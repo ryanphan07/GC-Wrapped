@@ -83,7 +83,8 @@ SHAPES = (
     rf"{_COMMAND}: failed at [a-z ]+ \([A-Za-z_][A-Za-z0-9_]*\)",
     rf"{_COMMAND}: refused: ({'|'.join(map(re.escape, REASONS))})",
     r"serve: (up|down)",
-    r"tunnel: (up|down|unknown|tailscale CLI not found|skipped \(TUNNEL=0\))",
+    r"tunnel: (up|down|unknown|tailscale CLI not found)",
+    r"tunnel: skipped \((TUNNEL=0|another port)\)",
     r"links active: (\d+|unknown)",
     r"last usage event: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|none|unknown)",
     r"(eligible members|active links before|links issued|links in the invite file"
@@ -282,6 +283,13 @@ def _tunnel_up(run: Run) -> None:
     tunnel.up(_port())
 
 
+def _tunnel_down(run: Run) -> None:
+    """Only a Funnel that is off or this env's port's is touched (D160)."""
+    run.step = "tunnel"
+    if not tunnel.down(_port()):
+        emit("tunnel: skipped (another port)")
+
+
 def _serve_down(run: Run) -> None:
     run.step = "docker"
     _compose("rm", "--stop", "--force", SERVICE)
@@ -339,11 +347,7 @@ def run_tunnel_up() -> int:
 
 
 def run_tunnel_down() -> int:
-    def body(run: Run) -> None:
-        run.step = "tunnel"
-        tunnel.down()
-
-    return _execute("tunnel-down", body)
+    return _execute("tunnel-down", _tunnel_down)
 
 
 def run_tunnel_status() -> int:
@@ -370,6 +374,7 @@ def run_go_live(synthetic: bool = False, use_tunnel: bool = True) -> int:
         if use_tunnel:
             run.step = "tunnel"
             tunnel.host()  # refuses a missing or logged-out CLI before anything starts
+            tunnel.require_off_or_own(_port())  # and a Funnel that is another port's (D160)
         _serve_up(run, url)
         emit("serve-up: ok")
         _invite(run, url, path, base_url)
@@ -397,9 +402,8 @@ def run_go_dark(synthetic: bool = False) -> int:
         _revoke(run, url or _database(synthetic))
 
     def turn_off(run: Run) -> None:
-        run.step = "tunnel"
         try:
-            tunnel.down()
+            _tunnel_down(run)
         except tunnel.CliMissing:  # nothing on this machine could have started one
             emit(f"tunnel: {tunnel.CliMissing.reason}")
 

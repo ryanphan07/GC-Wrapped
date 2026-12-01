@@ -999,3 +999,9 @@ Decision:
 Alternative: a title from any sender's rows; hiding a title that matches a member's name; styling a plain element with CSS; allowing reset-window only once.
 Why: reading titles only from counted messages keeps excluded senders' rows out of what is served. A rule that guesses which titles are names would miss some and hide real chat names. A heading's looks are not worth passing chat data through a Markdown parser or depending on Streamlit's CSS class names.
 Tradeoff: the name looks like body text. A title made of names is served to that chat's members. A rename shows only once a counted sender's message loaded after it carries the new title.
+
+## D160 — 2026-12-01 — Tunnel targets act only on their own serve port; db restarts with Docker (amends D154, D159)
+Decision: tunnel-up, tunnel-down and the tunnel steps of go-live and go-dark read the Funnel status first and act only when Funnel is off or points at this env's GCW_SERVE_PORT. If it points at another port, tunnel-up refuses and tunnel-down skips with a fixed line, so a SYNTHETIC=1 run can neither turn off nor replace the real Funnel. If the status cannot be read, both refuse; go-dark still revokes every link and removes the serve container. No test can run the real tailscale CLI. db gets restart: unless-stopped like serve.
+Alternative: forbid tunnel targets under SYNTHETIC=1; leave db without a policy and rerun go-live after any Docker restart.
+Why: the Funnel is state of the whole machine, so ownership must be checked against the port it serves, not a flag; a synthetic Funnel stays possible when the real site is down. A serve container that comes back without its database only shows an error page.
+Tradeoff: with an unreadable status, go-dark can leave a Funnel up (pointing at a removed container with every link revoked). The dev db also comes back after a Docker restart if it was running.

@@ -7,6 +7,9 @@ services:
     image: pgvector/pgvector:pg17
     # terse: server log errors omit DETAIL/STATEMENT-style context that can quote row values.
     command: ["postgres", "-c", "log_error_verbosity=terse"]
+    # Comes back with Docker, as `serve` does (D160): a served page without its database only shows
+    # an error. `make down` removes the container, which ends that.
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -102,8 +105,8 @@ services:
   # gcw_serve with a password `gcw serve-up` makes for that start, and gets no other credential and
   # no model URL. The Streamlit flags override .streamlit/config.toml for a public address:
   # websocket connections only under this machine's names or a Tailscale one, no error details,
-  # developer menu or help links, and small message sizes. It restarts with Docker, keeping the
-  # password in the container; serve-down and go-dark remove the container, which ends that.
+  # developer menu or help links, and small message sizes. It restarts with Docker (as db does),
+  # keeping the password in the container; serve-down and go-dark remove it, which ends that.
   serve:
     profiles: ["serve"]
     restart: unless-stopped

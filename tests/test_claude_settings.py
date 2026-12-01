@@ -29,6 +29,7 @@ REQUIRED_DENY = [
     "Bash(*gcwrapped.real_ingest*)",
     "Bash(*5433*)",
     "Bash(*8502*)",
+    "Bash(*8602*)",
 ]
 
 

@@ -1,6 +1,6 @@
 # Go-live (serve mode)
 
-Decisions: D154 (what is served and how), D155 (what is counted), D156 (details), D157 (no captions, the chat's name), D158 (the window's one restart), D159 (details of both). The manual steps, Tailscale setup included, are in the "Run in your terminal" block of the PR that added this.
+Decisions: D154 (what is served and how), D155 (what is counted), D156 (details), D157 (no captions, the chat's name), D158 (the window's one restart), D159 (details of both), D160 (whose Funnel it is; the database's restart policy). The manual steps, Tailscale setup included, are in the "Run in your terminal" block of the PR that added this.
 
 ## What is served, and to whom
 
@@ -21,10 +21,22 @@ Phone → Tailscale Funnel relay (passes encrypted bytes) → `tailscaled` on th
 1. **A forwarded or leaked link** shows one member's card and one thread's Activity until `revoke-link`; tokens are random 256-bit values, and the database keeps only hashes.
 2. **A stranger with the hostname** (it is in public certificate logs) gets one refusal page; refusals are counted; there is no rate limit, so a flood can slow the laptop and grow the usage table.
 3. **A bug in Streamlit or the app** runs in a container holding one database password, for a role that reads the serving views (every member's rows in them), inserts usage rows and can change only its own settings and password.
-4. **Publishing the wrong thing:** only the `serve` service's port is published, and `tunnel-up` refuses unless that container holds it; a background Funnel outlives restarts, so end with `go-dark`, not `make down`.
+4. **Publishing the wrong thing:** only the `serve` service's port is published, and `tunnel-up` refuses unless that container holds it and Funnel is off or already points at it; a background Funnel outlives restarts, so end with `go-dark`, not `make down`.
 5. **The invite file** holds names and live links in plain text: it stays outside the repo, mode 0600, and anyone who can read it can open every page.
 
-Known exposures: `/_stcore/health` and `/_stcore/metrics` (session counts, no member data) answer without a token, and pages may be framed. The site is down while the laptop sleeps. The serve container comes back by itself when Docker restarts, with the same password; the database has no restart policy, so until it is started the pages say they could not be loaded. `serve-down` and `go-dark` remove the container, so it stays down.
+Known exposures: `/_stcore/health` and `/_stcore/metrics` (session counts, no member data) answer without a token, and pages may be framed. The site is down while the laptop sleeps. The database and the serve container come back by themselves when Docker restarts, serve with the same password. `serve-down` and `go-dark` remove the serve container, so it stays down; `make down` removes both.
+
+## Whose Funnel it is (D160)
+
+Funnel is one setting of the whole machine: the public HTTPS address proxies to one local port, whatever env file or target set it. `tunnel-up`, `tunnel-down` and the tunnel steps of `go-live` and `go-dark` read `tailscale funnel status --json` first:
+
+| The public address | `tunnel-up`, `go-live` | `tunnel-down`, `go-dark` |
+|---|---|---|
+| is off, or points at this env's `GCW_SERVE_PORT` | act | act |
+| points at anything else | refuse; `go-live` before anything starts | print `tunnel: skipped (another port)` and leave it |
+| cannot be read | refuse | refuse; `go-dark` still revokes every link and removes the serve container, then says `go-dark: failed` |
+
+So pass the same `ENV_FILE` to all of them: without the real env file, `tunnel-down` sees the real Funnel as another port's. If `GCW_SERVE_PORT` changed while a Funnel was up, or the status cannot be read and the address must go, run `tailscale funnel reset` by hand.
 
 ## Targets
 
@@ -38,11 +50,11 @@ All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_d
 | `make invite-links` | Issues a link to each eligible member without one and rewrites `GCW_INVITE_FILE` (member name, member id, chat, link) with every working link whose token it holds. A file written before the `chat` column is read and rewritten with the same links. |
 | `make revoke-link MEMBER=<id>` | Revokes that member's link; the next `invite-links` issues a new one if they are still eligible. |
 | `make revoke-all` | Revokes every link. |
-| `make tunnel-up` | Publishes the serve port with Tailscale Funnel; refuses without the CLI, a login, Funnel or a running serve container. |
-| `make tunnel-down` | Turns the public address off. |
+| `make tunnel-up` | Publishes the serve port with Tailscale Funnel; refuses without the CLI, a login, Funnel or a running serve container, while Funnel points at another port, or if its status cannot be read. |
+| `make tunnel-down` | Turns the public address off if it points at this env's serve port; leaves another port's alone. Refuses if the status cannot be read. |
 | `make tunnel-status` | Says whether the serve port is published. |
-| `make go-live` | `serve-up`, `invite-links`, `tunnel-up`, `serve-status`; the first success starts the usage window. `SYNTHETIC=1 TUNNEL=0` runs on this machine only, without Tailscale. |
-| `make go-dark` | `revoke-all`, `tunnel-down`, `serve-down`, each tried even if an earlier one fails. `SYNTHETIC=1` narrows only the database: `tunnel-down` still turns off this machine's Funnel, a real one included. |
+| `make go-live` | `serve-up`, `invite-links`, `tunnel-up`, `serve-status`; the first success starts the usage window. `SYNTHETIC=1 TUNNEL=0` runs on this machine only and changes nothing in Tailscale. |
+| `make go-dark` | `revoke-all`, `tunnel-down`, `serve-down`, each tried even if an earlier one fails. With `SYNTHETIC=1` the database is gcw_dev and `tunnel-down` still goes by the port: a Funnel pointing at another env's serve port stays up. |
 | `make usage-summary` | Prints the D155 counts and nothing else. |
 | `make reset-window` | Deletes the usage window's stored start, so the next `go-live` sets a new one (D158). Refused once any link other than the owner's has loaded a page; refused requests do not count against it. Changes no link. |
 
@@ -50,7 +62,7 @@ All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_d
 
 - `GCW_INVITE_FILE`: required without `SYNTHETIC=1`. It must not exist yet or be one `invite-links` wrote. With `SYNTHETIC=1` it is ignored and the file is `gcw-synthetic-eval-<uid>/invite-links.csv` in the temporary directory.
 - `GCW_OWNER_MEMBER`: the owner's member id, from the invite file; `usage-summary` and `reset-window` refuse without it and treat every link under that display name as the owner's.
-- `GCW_SERVE_PORT`: default 8601, the dev stack's. A real-data env file must set another one, or `serve-up` and `go-live` refuse.
+- `GCW_SERVE_PORT`: default 8601, the dev stack's. A real-data env file must set another one, or `serve-up` and `go-live` refuse. It is also what makes a Funnel this env's (D160).
 - `GCW_PUBLIC_URL`: overrides the Tailscale host (`https://….ts.net` or a local `http` address).
 - Write absolute paths: make reads the env file, and `$` is make syntax there.
 

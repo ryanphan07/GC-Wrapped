@@ -5,8 +5,9 @@ CLI, the targets' refusals, and what compose, make and dbt are told.
 import json
 import os
 import re
+import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -14,73 +15,15 @@ import pytest
 from gcwrapped import cli
 from gcwrapped.config import get_database_settings
 from gcwrapped.serve import access, commands, role, tunnel
+from tailscale_stub import HOST, RAN, FakeTailscale, Guard
+
+pytest_plugins = ["pytester"]
 
 REPO = Path(__file__).resolve().parents[1]
-HOST = "sentinelhost.tail1234.ts.net"
 TARGETS = tuple(cli._SERVE_TARGETS)
 
 
 # --- tailscale (an external binary, faked) -------------------------------------------------------
-
-
-class FakeTailscale:
-    """A `tailscale` on PATH. It prints what the test set for each subcommand and records calls."""
-
-    def __init__(self, directory: Path) -> None:
-        self.directory = directory
-        self.state("Running", HOST + ".")
-        self.published(None)
-        self.exit("up", 0)
-        self.exit("off", 0)
-        script = directory / "tailscale"
-        script.write_text(
-            f"""#!/bin/sh
-cd '{directory}'
-printf '%s\\n' "$*" >> calls
-show() {{ while IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$1"; }}
-case "$*" in
-  "status --json") show status.json ;;
-  "funnel status --json") show funnel.json ;;
-  "funnel --bg"*)
-    read -r code < up.exit
-    [ "$code" = 0 ] && [ -f after.json ] && show after.json > funnel.json
-    exit "$code" ;;
-  "funnel --https=443 off")
-    read -r code < off.exit
-    [ "$code" = 0 ] && printf '{{}}' > funnel.json
-    exit "$code" ;;
-esac
-""",
-            encoding="utf-8",
-        )
-        script.chmod(0o755)
-
-    def state(self, backend: str, name: str) -> None:
-        (self.directory / "status.json").write_text(
-            json.dumps({"BackendState": backend, "Self": {"DNSName": name}}), encoding="utf-8"
-        )
-
-    @staticmethod
-    def funnel(port: int, funnel: bool = True) -> dict[str, object]:
-        address = f"{HOST}:443"
-        return {
-            "TCP": {"443": {"HTTPS": True}},
-            "Web": {address: {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{port}"}}}},
-            "AllowFunnel": {address: funnel},
-        }
-
-    def published(self, config: dict[str, object] | None) -> None:
-        (self.directory / "funnel.json").write_text(json.dumps(config or {}), encoding="utf-8")
-
-    def after_up(self, config: dict[str, object]) -> None:
-        (self.directory / "after.json").write_text(json.dumps(config), encoding="utf-8")
-
-    def exit(self, which: str, code: int) -> None:
-        (self.directory / f"{which}.exit").write_text(f"{code}\n", encoding="utf-8")
-
-    def calls(self) -> list[str]:
-        log = self.directory / "calls"
-        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 @pytest.fixture
@@ -118,7 +61,6 @@ def test_up_publishes_the_port_on_https_in_the_background(fake: FakeTailscale) -
         (1, None),  # Funnel not enabled
         (0, None),  # said yes, published nothing
         (0, FakeTailscale.funnel(8601, funnel=False)),  # tailnet only, not Funnel
-        (0, FakeTailscale.funnel(9999)),  # another port
     ],
 )
 def test_an_unconfirmed_funnel_is_turned_off_and_refused(
@@ -133,7 +75,7 @@ def test_an_unconfirmed_funnel_is_turned_off_and_refused(
 
 
 def test_a_funnel_that_cannot_be_turned_off_is_what_up_reports(fake: FakeTailscale) -> None:
-    fake.published(fake.funnel(9999))
+    fake.published(fake.funnel(8601))
     fake.exit("up", 1)
     fake.exit("off", 1)
     with pytest.raises(tunnel.FunnelStillUp):
@@ -142,7 +84,7 @@ def test_a_funnel_that_cannot_be_turned_off_is_what_up_reports(fake: FakeTailsca
 
 def test_down_succeeds_when_nothing_is_published_whatever_off_said(fake: FakeTailscale) -> None:
     fake.exit("off", 1)  # the CLI refuses to turn off what is not on
-    tunnel.down()
+    assert tunnel.down(8601)
 
 
 @pytest.mark.parametrize("code", [0, 1])
@@ -156,13 +98,220 @@ def test_down_fails_while_something_is_still_published(fake: FakeTailscale, code
             encoding="utf-8",
         )
     with pytest.raises(tunnel.FunnelStillUp):
-        tunnel.down()
+        tunnel.down(8601)
 
 
 def test_an_unreadable_status_is_not_read_as_off(fake: FakeTailscale) -> None:
     fake.published({"AllowFunnel": {f"{HOST}:443": True}})  # published, with no handler listed
     with pytest.raises(tunnel.TunnelError):
         tunnel.is_up(8601)
+
+
+# --- whose Funnel it is (D160) -------------------------------------------------------------------
+
+OWN, OTHER = 8601, 8700
+
+
+def _handlers(*proxies: str) -> dict[str, object]:
+    address = f"{HOST}:443"
+    handlers = {f"/{n}": {"Proxy": proxy} for n, proxy in enumerate(proxies)}
+    return {"Web": {address: {"Handlers": handlers}}, "AllowFunnel": {address: True}}
+
+
+@pytest.mark.parametrize(
+    ("config", "elsewhere"),
+    [
+        (None, False),
+        (FakeTailscale.funnel(OWN), False),
+        (FakeTailscale.funnel(OTHER), True),
+        (FakeTailscale.funnel(OTHER, funnel=False), False),  # tailnet only: Funnel is off
+        (_handlers(f"http://127.0.0.1:{OWN}", f"http://127.0.0.1:{OTHER}"), True),
+        (_handlers(""), True),  # serves a file or text, not a port
+        (_handlers(), True),
+    ],
+)
+def test_the_funnel_is_ours_only_if_all_it_serves_is_our_port(
+    fake: FakeTailscale, config: dict[str, object] | None, elsewhere: bool
+) -> None:
+    fake.published(config)
+    assert tunnel.points_elsewhere(OWN) is elsewhere
+
+
+def test_a_funnel_that_moved_to_another_port_during_up_is_left_alone(fake: FakeTailscale) -> None:
+    fake.after_up(fake.funnel(OTHER))
+    with pytest.raises(tunnel.FunnelNotUp):
+        tunnel.up(OWN)
+    assert fake.changes() == [f"funnel --bg --https=443 {OWN}"]
+
+
+def test_a_status_lost_during_up_still_turns_off_what_up_published(fake: FakeTailscale) -> None:
+    (fake.directory / "after.json").write_text("not JSON", encoding="utf-8")
+    with pytest.raises(tunnel.FunnelNotUp):
+        tunnel.up(OWN)
+    assert fake.changes()[-1] == "funnel --https=443 off"
+
+
+# The four states every tunnel target is tried against.
+STATES: dict[str, Callable[[FakeTailscale], None]] = {
+    "off": lambda fake: fake.published(None),
+    "own": lambda fake: fake.published(fake.funnel(OWN)),
+    "other": lambda fake: fake.published(fake.funnel(OTHER)),
+    "unreadable": lambda fake: fake.unreadable(),
+}
+OTHER_PORT = "Funnel points at another port"
+UNREADABLE = "the Funnel status could not be read"
+ON, OFF = f"funnel --bg --https=443 {OWN}", "funnel --https=443 off"
+
+
+@pytest.fixture
+def compose(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """docker compose, with the serve container running on OWN. Returns the calls."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(*arguments: str, env: dict[str, str] | None = None) -> str:
+        calls.append(arguments)
+        return f"127.0.0.1:{OWN}\n" if arguments[0] == "port" else "serve\n"
+
+    monkeypatch.setattr(commands, "_compose", run)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("state", "line", "changes"),
+    [
+        ("off", "tunnel-up: ok", [ON]),
+        ("own", "tunnel-up: ok", [ON]),
+        ("other", f"tunnel-up: refused: {OTHER_PORT}", []),
+        ("unreadable", f"tunnel-up: refused: {UNREADABLE}", []),
+    ],
+)
+def test_tunnel_up_replaces_no_other_funnel(
+    dev: Path,
+    fake: FakeTailscale,
+    compose: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    line: str,
+    changes: list[str],
+) -> None:
+    STATES[state](fake)
+    fake.after_up(fake.funnel(OWN))
+    assert cli.main(["tunnel-up"]) == (0 if line.endswith(": ok") else 1)
+    assert _output(capsys) == line + "\n"
+    assert fake.changes() == changes
+
+
+@pytest.mark.parametrize(
+    ("state", "lines", "changes"),
+    [
+        ("off", ["tunnel-down: ok"], [OFF]),
+        ("own", ["tunnel-down: ok"], [OFF]),
+        ("other", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("unreadable", [f"tunnel-down: refused: {UNREADABLE}"], []),
+    ],
+)
+def test_tunnel_down_turns_off_no_other_funnel(
+    dev: Path,
+    fake: FakeTailscale,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    lines: list[str],
+    changes: list[str],
+) -> None:
+    STATES[state](fake)
+    assert cli.main(["tunnel-down"]) == (0 if lines[-1].endswith(": ok") else 1)
+    assert _output(capsys).splitlines() == lines
+    assert fake.changes() == changes
+
+
+def test_tunnel_down_goes_by_this_env_files_port(
+    dev: Path,
+    fake: FakeTailscale,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake.published(fake.funnel(OTHER))
+    monkeypatch.setenv("GCW_SERVE_PORT", str(OTHER))
+    assert cli.main(["tunnel-down"]) == 0
+    assert _output(capsys) == "tunnel-down: ok\n" and fake.changes() == [OFF]
+
+
+@pytest.mark.parametrize(
+    ("state", "lines", "changes"),
+    [
+        ("off", ["tunnel-down: ok"], [OFF]),
+        ("own", ["tunnel-down: ok"], [OFF]),
+        ("other", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("unreadable", [f"tunnel-down: refused: {UNREADABLE}"], []),
+    ],
+)
+def test_go_darks_tunnel_step_follows_the_same_rule_and_serve_is_always_removed(
+    dev: Path,
+    fake: FakeTailscale,
+    compose: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    lines: list[str],
+    changes: list[str],
+) -> None:
+    """No Docker or database here, so revoke-all fails; test_serve_integration revokes for real."""
+    STATES[state](fake)
+    assert cli.main(["go-dark", "--synthetic"]) == 1
+    assert _output(capsys).splitlines() == [
+        "revoke-all: failed at docker (DockerUnavailableError)",
+        *lines,
+        "serve-down: ok",
+        "go-dark: failed",
+    ]
+    assert fake.changes() == changes
+    assert compose == [("rm", "--stop", "--force", "serve")]
+
+
+@pytest.mark.parametrize(("state", "reason"), [("other", OTHER_PORT), ("unreadable", UNREADABLE)])
+def test_go_live_refuses_another_funnel_before_anything_starts(
+    dev: Path,
+    fake: FakeTailscale,
+    compose: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    reason: str,
+) -> None:
+    STATES[state](fake)
+    assert cli.main(["go-live", "--synthetic"]) == 1
+    assert _output(capsys) == f"go-live: refused: {reason}\n"
+    assert fake.changes() == [] and compose == []
+
+
+# --- no test runs the real CLI -------------------------------------------------------------------
+
+
+def test_the_suites_tailscale_is_found_first_and_fails_a_test_that_runs_it(
+    tailscale_guard: Guard,
+) -> None:
+    assert shutil.which("tailscale") == str(tailscale_guard.directory / "tailscale")
+    with pytest.raises(tunnel.TunnelError):
+        tunnel.is_up(OWN)
+    with pytest.raises(pytest.fail.Exception, match=re.escape(RAN)):
+        tailscale_guard.check()
+
+
+def test_the_guard_runs_after_every_test(pytester: pytest.Pytester) -> None:
+    """A test whose code swallows the failed command still ends in an error."""
+    pytester.makeconftest("from tailscale_stub import _no_test_runs_tailscale, tailscale_guard")
+    pytester.makepyfile(
+        """
+        import subprocess
+
+        def test_runs_it():
+            subprocess.run(["tailscale", "funnel", "status"], capture_output=True)
+
+        def test_does_not():
+            pass
+        """
+    )
+    result = pytester.runpytest_inprocess()
+    result.assert_outcomes(passed=2, errors=1)
+    result.stdout.fnmatch_lines([f"*{RAN}*"])
 
 
 # --- the targets' refusals -----------------------------------------------------------------------
@@ -352,6 +501,10 @@ def test_the_serve_service_comes_back_when_docker_restarts() -> None:
     assert "\n    restart: unless-stopped\n" in _service("serve")
 
 
+def test_the_db_service_comes_back_when_docker_restarts() -> None:
+    assert "\n    restart: unless-stopped\n" in _service("db")
+
+
 @pytest.mark.parametrize("target", ["serve-down", "go-dark"])
 def test_serve_down_and_go_dark_remove_the_container(
     dev: Path, monkeypatch: pytest.MonkeyPatch, target: str
@@ -365,7 +518,7 @@ def test_serve_down_and_go_dark_remove_the_container(
         return ""
 
     monkeypatch.setattr(commands, "_compose", compose)
-    cli.main([target])
+    cli.main([target, "--synthetic"] if target == "go-dark" else [target])
     assert calls == [("rm", "--stop", "--force", "serve")]
 
 

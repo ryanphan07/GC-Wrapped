@@ -37,6 +37,7 @@ from serve_support import (
     model_sql,
     served,
 )
+from tailscale_stub import FakeTailscale
 
 __all__ = ["served"]  # a fixture, used by name
 
@@ -568,25 +569,35 @@ class Fakes:
         assert port == 8601
         self.tunnel = True
 
-    def down(self) -> None:
+    def down(self, port: int) -> bool:
+        assert port == 8601
         self.tunnel = False
+        return True
 
 
 @pytest.fixture
-def fakes(served: Warehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
+def host(served: Warehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
+    """Docker faked and the targets' settings; Tailscale is left to the test."""
     fake = Fakes()
     monkeypatch.setattr(commands, "_compose", fake.run_compose)
     monkeypatch.setattr(docker, "start_database", lambda: None)
-    monkeypatch.setattr(tunnel, "require_cli", lambda: None)
-    monkeypatch.setattr(tunnel, "host", lambda: BASE.removeprefix("https://"))
-    monkeypatch.setattr(tunnel, "up", fake.up)
-    monkeypatch.setattr(tunnel, "down", fake.down)
-    monkeypatch.setattr(tunnel, "is_up", lambda port: fake.tunnel)
     monkeypatch.setenv("GCW_INVITE_FILE", str(tmp_path / "SENTINELPATH.csv"))
     monkeypatch.setenv("GCW_PUBLIC_URL", "")
     monkeypatch.setenv("GCW_SERVE_PORT", "8601")
     monkeypatch.setenv("GCW_OWNER_MEMBER", member_key(T1, OWNER))
     get_database_settings.cache_clear()
+    return fake
+
+
+@pytest.fixture
+def fakes(host: Fakes, monkeypatch: pytest.MonkeyPatch) -> Fakes:
+    fake = host
+    monkeypatch.setattr(tunnel, "require_cli", lambda: None)
+    monkeypatch.setattr(tunnel, "host", lambda: BASE.removeprefix("https://"))
+    monkeypatch.setattr(tunnel, "require_off_or_own", lambda port: None)
+    monkeypatch.setattr(tunnel, "up", fake.up)
+    monkeypatch.setattr(tunnel, "down", fake.down)
+    monkeypatch.setattr(tunnel, "is_up", lambda port: fake.tunnel)
     return fake
 
 
@@ -726,6 +737,78 @@ def test_a_tailscale_error_does_not_hide_the_rest_of_the_status(
     monkeypatch.setattr(tunnel, "is_up", broken)
     assert commands.run_serve_status() == 0
     assert _lines(capsys)[:3] == ["serve: down", "tunnel: unknown", "links active: 0"]
+
+
+# --- whose Funnel it is (D160): the real tunnel module over a stubbed `tailscale` ----------------
+
+OFF = "funnel --https=443 off"
+
+
+@pytest.fixture
+def funnel(host: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeTailscale:
+    directory = tmp_path / "tailscale-stub"
+    directory.mkdir()
+    monkeypatch.setenv("PATH", str(directory))
+    fake = FakeTailscale(directory)
+    fake.after_up(fake.funnel(8601))
+    return fake
+
+
+@pytest.mark.parametrize("before", [None, FakeTailscale.funnel(8601)], ids=["off", "own"])
+def test_go_live_and_go_dark_act_on_a_funnel_that_is_off_or_ours(
+    host: Fakes,
+    funnel: FakeTailscale,
+    capsys: pytest.CaptureFixture[str],
+    before: dict[str, object] | None,
+) -> None:
+    funnel.published(before)
+    assert commands.run_go_live() == 0
+    assert {"tunnel-up: ok", "tunnel: up"} <= set(_lines(capsys))
+    assert funnel.changes() == ["funnel --bg --https=443 8601"]
+    assert commands.run_go_dark() == 0
+    assert "tunnel: skipped (another port)" not in _lines(capsys)
+    assert funnel.changes()[-1] == OFF
+
+
+@pytest.mark.parametrize(
+    ("state", "code", "tunnel_lines", "last"),
+    [
+        ("other", 0, ["tunnel: skipped (another port)", "tunnel-down: ok"], "go-dark: ok"),
+        (
+            "unreadable",
+            1,
+            ["tunnel-down: refused: the Funnel status could not be read"],
+            "go-dark: failed",
+        ),
+    ],
+)
+def test_go_dark_revokes_and_removes_serve_while_leaving_the_funnel(
+    served: Warehouse,
+    host: Fakes,
+    funnel: FakeTailscale,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    code: int,
+    tunnel_lines: list[str],
+    last: str,
+) -> None:
+    assert commands.run_go_live() == 0
+    capsys.readouterr()
+    if state == "other":
+        funnel.published(funnel.funnel(8700))
+    else:
+        funnel.unreadable()
+    assert commands.run_go_dark() == code
+    assert _lines(capsys) == [
+        "links revoked: 6",
+        "revoke-all: ok",
+        *tunnel_lines,
+        "serve-down: ok",
+        last,
+    ]
+    assert OFF not in funnel.changes()
+    assert not host.serving
+    assert served.execute("SELECT count(*) FROM serve.links WHERE revoked_at IS NULL") == [(0,)]
 
 
 # --- usage-summary -------------------------------------------------------------------------------
