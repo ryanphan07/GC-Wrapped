@@ -18,6 +18,7 @@
       "Bash(*gcwrapped.real_ingest*)",
       "Bash(*5433*)",
       "Bash(*8502*)",
+      "Bash(*8602*)",
       "mcp__serena__execute_shell_command",
       "mcp__serena__serena_repl",
       "mcp__serena__onboarding",

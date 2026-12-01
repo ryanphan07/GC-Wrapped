@@ -74,6 +74,7 @@ _SERVE_TARGETS = {
     "go-live": "serve-up, invite-links, tunnel-up, serve-status",
     "go-dark": "revoke-all, tunnel-down, serve-down",
     "usage-summary": "the D155 usage counts and nothing else",
+    "reset-window": "forget the usage window's start, unless a member has used a link (D158)",
 }
 
 
@@ -101,6 +102,8 @@ def _serve(args: argparse.Namespace) -> int:
             return serve.run_go_live(synthetic=args.synthetic, use_tunnel=not args.no_tunnel)
         case "go-dark":
             return serve.run_go_dark(synthetic=args.synthetic)
+        case "reset-window":
+            return serve.run_reset_window(synthetic=args.synthetic)
         case _:
             return serve.run_usage_summary(synthetic=args.synthetic)
 

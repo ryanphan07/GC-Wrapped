@@ -18,9 +18,12 @@ import psycopg
 from psycopg.rows import dict_row
 
 from gcwrapped.dashboard.wrapped import member_labels
+from gcwrapped.labeling.terminal import safe_text
 from gcwrapped.serve.access import token_hash
 
-HEADER = ("member_name", "member_id", "link")
+HEADER = ("member_name", "member_id", "chat", "link")
+# Written before D157. Still read, so its links carry over; the next write is in HEADER's form.
+OLD_HEADER = ("member_name", "member_id", "link")
 _LINK = re.compile(r".*/\?k=(?P<token>[A-Za-z0-9_-]{43})")
 
 
@@ -46,11 +49,12 @@ def _tokens_by_member(path: Path) -> dict[str, str]:
             rows = list(csv.reader(handle))
     except (OSError, UnicodeError, csv.Error):
         raise InviteFileError from None
-    if not rows or tuple(rows[0]) != HEADER:
+    if not rows or tuple(rows[0]) not in (HEADER, OLD_HEADER):
         raise InviteFileError
     found = {}
     for row in rows[1:]:
-        match = _LINK.fullmatch(row[2]) if len(row) == len(HEADER) else None
+        # In both forms the member id is the second column and the link the last.
+        match = _LINK.fullmatch(row[-1]) if len(row) == len(rows[0]) else None
         if match is None:
             raise InviteFileError
         found[row[1]] = match["token"]
@@ -58,11 +62,11 @@ def _tokens_by_member(path: Path) -> dict[str, str]:
 
 
 def _cell(name: str) -> str:
-    """A name a spreadsheet will not read as a formula (names are chat data)."""
+    """A name a spreadsheet will not read as a formula (member and chat names are chat data)."""
     return f"'{name}" if name.startswith(("=", "+", "-", "@")) else name
 
 
-def _write(path: Path, rows: list[tuple[str, str, str]]) -> None:
+def _write(path: Path, rows: list[tuple[str, str, str, str]]) -> None:
     """Replace `path` atomically; mkstemp makes the file mode 0600."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".invite-", suffix=".tmp")
     try:
@@ -85,8 +89,9 @@ def invite(url: str, base_url: str, path: Path) -> Invited:
     with psycopg.connect(url, row_factory=dict_row) as conn:
         conn.execute("LOCK TABLE serve.links IN SHARE ROW EXCLUSIVE MODE")  # one issuer at a time
         members = conn.execute(
-            "SELECT member_key, thread_id, member_name FROM serve.serve_wrapped "
-            "ORDER BY member_name, thread_id"
+            "SELECT w.member_key, w.thread_id, w.member_name, t.thread_title "
+            "FROM serve.serve_wrapped AS w LEFT JOIN serve.serve_thread AS t USING (thread_id) "
+            "ORDER BY w.member_name, w.thread_id"
         ).fetchall()
         active = {
             row["member_key"]: row["token_sha256"]
@@ -113,7 +118,9 @@ def invite(url: str, base_url: str, path: Path) -> Invited:
                     "INSERT INTO serve.links (member_key, token_sha256) VALUES (%s, %s)",
                     (key, token_hash(token)),
                 )
-            rows.append((_cell(label), key, f"{base_url}/?k={token}"))
+            # safe_text keeps a title to one line, so the file always reads back.
+            chat = _cell(safe_text(member["thread_title"] or ""))
+            rows.append((_cell(label), key, chat, f"{base_url}/?k={token}"))
         _write(path, rows)
     return Invited(len(members), active_before, issued, without_token, len(rows))
 

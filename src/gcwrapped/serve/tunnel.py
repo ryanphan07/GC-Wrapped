@@ -3,6 +3,10 @@ names the machine and the tailnet.
 
 Funnel publishes https://<host>.ts.net on the public internet and proxies it to one local port. TLS
 ends on this machine. A background funnel survives restarts, so `down` is how it is turned off.
+
+It is state of the whole machine, shared by every env file. So `up` and `down` first read which port
+the public HTTPS address proxies to, and change nothing if that is another port or cannot be read
+(D160).
 """
 
 import json
@@ -36,6 +40,14 @@ class FunnelNotUp(TunnelError):
 
 class FunnelStillUp(TunnelError):
     reason = "Funnel could not be turned off (run: tailscale funnel reset)"
+
+
+class OtherPort(TunnelError):
+    reason = "Funnel points at another port"
+
+
+class StatusUnreadable(TunnelError):
+    reason = "the Funnel status could not be read"
 
 
 def _run(*arguments: str) -> "subprocess.CompletedProcess[str]":
@@ -90,31 +102,68 @@ def _published() -> dict[str, list[str]]:
         raise TunnelError from None
 
 
+def _proxies_to(proxy: str, port: int) -> bool:
+    return proxy.rstrip("/").endswith(f":{port}")
+
+
 def is_up(port: int) -> bool:
     """Whether Funnel publishes this port."""
+    return any(_proxies_to(p, port) for proxies in _published().values() for p in proxies)
+
+
+def points_elsewhere(port: int) -> bool:
+    """Whether the public HTTPS address serves anything but this port; False when it is off (D160).
+    One handler for something else, or none that can be seen, is enough to leave it alone."""
+    try:
+        published = _published()
+    except CliMissing:
+        raise
+    except TunnelError:
+        raise StatusUnreadable from None
     return any(
-        proxy.rstrip("/").endswith(f":{port}")
-        for proxies in _published().values()
-        for proxy in proxies
+        not proxies or not all(_proxies_to(p, port) for p in proxies)
+        for address, proxies in published.items()
+        if address.endswith(":443")
     )
 
 
+def require_off_or_own(port: int) -> None:
+    if points_elsewhere(port):
+        raise OtherPort
+
+
 def up(port: int) -> None:
-    """Publish the port, and check that it is. Anything unconfirmed is turned off again."""
+    """Publish the port, and check that it is. Anything unconfirmed is turned off again, unless
+    it is now another port's."""
     require_cli()
     host()  # a clearer refusal than the funnel command's when logged out
+    require_off_or_own(port)
     try:
         # With Funnel not enabled the command prints a link and waits: the timeout ends that.
         if _run("funnel", "--bg", HTTPS, str(port)).returncode == 0 and is_up(port):
             return
     except TunnelError:
         pass
-    down()  # FunnelStillUp, the more urgent reason, if something is left published
+    try:
+        elsewhere = points_elsewhere(port)
+    except StatusUnreadable:
+        elsewhere = False  # it was off or this port's just now, so what is there is this run's
+    if not elsewhere:
+        _off()  # FunnelStillUp, the more urgent reason, if something is left published
     raise FunnelNotUp
 
 
-def down() -> None:
-    """Turn the public address off. Success means nothing is published, whatever `off` said."""
+def down(port: int) -> bool:
+    """Turn the public address off if it is this port's. False: it is another port's and was left
+    as it is."""
+    if points_elsewhere(port):
+        return False
+    _off()
+    return True
+
+
+def _off() -> None:
+    """Success means nothing is published, whatever `off` said."""
     done = _run("funnel", HTTPS, "off")
     try:
         published = _published()

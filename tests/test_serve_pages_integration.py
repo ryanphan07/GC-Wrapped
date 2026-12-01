@@ -28,6 +28,7 @@ from serve_support import (
     T1,
     T2,
     TEXT,
+    TITLES,
     ZED,
     Warehouse,
     member_key,
@@ -75,11 +76,35 @@ def _everything(app: AppTest) -> str:
     return "\n".join(shown)
 
 
+def _elements(node: Any) -> list[Any]:
+    """Every element on the page's main area in screen order, containers walked into."""
+    children = getattr(node, "children", None)
+    if children is None:
+        return [node]
+    return [found for key in sorted(children) for found in _elements(children[key])]
+
+
+def _kinds(app: AppTest) -> list[str]:
+    return [element.type for element in _elements(app.main)]
+
+
+def _texts(app: AppTest) -> list[str]:
+    return [str(e.value) for e in app.text]
+
+
 def _refusal_page(app: AppTest) -> list[tuple[str, str]]:
-    assert not app.exception and not app.metric and not app.dataframe and not app.error
-    elements = (*app.title, *app.text, *app.markdown, *app.caption, *app.subheader, *app.info)
-    assert len(app.main.children) == len(elements)  # nothing else is on the page
-    return [(type(e).__name__, str(e.value)) for e in elements]
+    assert not app.exception
+    return [(e.type, str(e.value)) for e in _elements(app.main)]
+
+
+REFUSAL = [("title", "GC Wrapped"), ("text", session.REFUSED)]
+
+
+def _no_opt_out(app: AppTest) -> None:
+    """No caption at all and no opt-out wording anywhere (D157)."""
+    assert not app.caption and not app.markdown and not app.sidebar.caption
+    shown = _everything(app).lower()
+    assert "opt out" not in shown and "opt-out" not in shown and "opted" not in shown
 
 
 def _names(app: AppTest) -> list[str]:
@@ -98,31 +123,66 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
 ) -> None:
     app = _open(tokens[ANA1])
     assert not app.exception and not app.error
+    assert _kinds(app) == ["title", "text", "text", "text"]
     assert app.title[0].value == "Wrapped"
-    card = [e.value for e in app.text]
-    assert card[0] == ANA and "Messages sent: 5" in card[1]
-    assert session.OPT_OUT in [c.value for c in app.caption]
+    chat, name, card = _texts(app)
+    assert chat == TITLES[T1] and name == ANA and "Messages sent: 5" in card
+    _no_opt_out(app)
     assert "k" not in app.query_params  # off the address bar once it is checked
-    for other in (BO, CY, OWNER, LEE):
+    for other in (BO, CY, OWNER, LEE, TITLES[T2]):
         assert other not in _everything(app)
 
     app = _page(app, ACTIVITY)
     assert not app.exception and not app.error
+    assert _kinds(app) == [
+        "title",
+        "text",
+        *["metric"] * 4,
+        "subheader",
+        "vega_lite_chart",
+        "subheader",
+        "dataframe",
+        "subheader",
+        "vega_lite_chart",
+    ]
     assert app.title[0].value == "Activity"
+    assert _texts(app) == [TITLES[T1]]
     assert [(m.label, m.value) for m in app.metric][:2] == [("Messages", "14"), ("Members", "4")]
     # consent yes by name, most messages first; consent local only as Others, last
     assert _names(app) == [ANA, BO, OWNER, "Others"]
-    assert session.OPT_OUT in [c.value for c in app.caption]
+    _no_opt_out(app)
     shown = _everything(app)
-    for hidden in (CY, LEE, NIA, ZED, TEXT):
+    for hidden in (CY, LEE, NIA, ZED, TEXT, TITLES[T2]):
         assert hidden not in shown
     assert not app.selectbox and not app.text_input and not app.chat_input and not app.button
+
+
+@pytest.mark.parametrize("title", [None, "", " \n\t "])
+def test_a_chat_without_a_name_gets_no_empty_line(
+    served: Warehouse, tokens: dict[str, str], title: str | None
+) -> None:
+    served.execute("UPDATE analytics.fct_messages SET thread_title = %s", title)
+    app = _open(tokens[ANA1])
+    assert not app.exception and _texts(app)[0] == ANA
+    assert _kinds(_page(app, ACTIVITY))[:2] == ["title", "metric"]
+
+
+def test_a_chat_name_cannot_carry_control_characters_to_the_page(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    served.execute(
+        "UPDATE analytics.fct_messages SET thread_title = %s WHERE thread_id = %s",
+        "SENTINELCHAT\x1b[2J\u202e",
+        T1,
+    )
+    assert _texts(_open(tokens[ANA1]))[0] == "SENTINELCHAT\ufffd[2J\ufffd"
 
 
 def test_the_other_thread_is_another_link(served: Warehouse, tokens: dict[str, str]) -> None:
     app = _page(_open(tokens[CY2]), ACTIVITY)
     assert _names(app) == [CY, ANA, OWNER]
-    assert BO not in _everything(app)
+    assert _texts(app) == [TITLES[T2]]
+    assert BO not in _everything(app) and TITLES[T1] not in _everything(app)
 
 
 @pytest.mark.parametrize("name", ["member_id", "member", "member_key", "thread_id", "link_id"])
@@ -131,10 +191,10 @@ def test_other_query_parameters_choose_nothing(
 ) -> None:
     other = T2 if name == "thread_id" else CY2
     app = _open(tokens[BO1], **{name: other})
-    assert next(e.value for e in app.text) == BO
+    assert _texts(app)[:2] == [TITLES[T1], BO]
     app.query_params[name] = other
     app = _page(app, ACTIVITY)
-    assert CY not in _everything(app)
+    assert CY not in _everything(app) and TITLES[T2] not in _everything(app)
     # and without a link they open nothing at all
     assert _refusal_page(_open(None, **{name: other})) == _refusal_page(_open(None))
 
@@ -145,8 +205,7 @@ def test_a_changed_session_value_reaches_nobody(
 ) -> None:
     app = _open(tokens[BO1])
     app.session_state[session.LINK] = held
-    app = app.run()
-    assert [e.value for e in app.text] == [session.REFUSED, session.OPT_OUT]
+    assert _refusal_page(app.run()) == REFUSAL
 
 
 def test_session_values_naming_a_member_are_ignored(
@@ -156,8 +215,9 @@ def test_session_values_naming_a_member_are_ignored(
     for name in ("member_key", "member_id", "thread_id", "link_id", session.PAGE):
         app.session_state[name] = CY2
     app = app.run()
-    assert next(e.value for e in app.text) == BO
-    assert CY not in _everything(_page(app, ACTIVITY))
+    assert _texts(app)[:2] == [TITLES[T1], BO]
+    shown = _everything(_page(app, ACTIVITY))
+    assert CY not in shown and TITLES[T2] not in shown
 
 
 def test_a_new_token_replaces_the_session_and_a_bad_one_ends_it(
@@ -165,10 +225,10 @@ def test_a_new_token_replaces_the_session_and_a_bad_one_ends_it(
 ) -> None:
     app = _open(tokens[BO1])
     app.query_params["k"] = tokens[CY2]  # whoever holds a link may open it
-    assert next(e.value for e in app.run().text) == CY
+    assert _texts(app.run())[:2] == [TITLES[T2], CY]
     app.query_params["k"] = "x" * 43
-    assert [e.value for e in app.run().text] == [session.REFUSED, session.OPT_OUT]
-    assert [e.value for e in app.run().text] == [session.REFUSED, session.OPT_OUT]
+    assert _refusal_page(app.run()) == REFUSAL
+    assert _refusal_page(app.run()) == REFUSAL
 
 
 def test_missing_unknown_malformed_and_revoked_tokens_get_one_page(
@@ -179,8 +239,7 @@ def test_missing_unknown_malformed_and_revoked_tokens_get_one_page(
         _refusal_page(_open(token))
         for token in (None, "x" * 43, "short", "", tokens[ANA1], access.token_hash(tokens[BO1]))
     ]
-    assert all(page == pages[0] for page in pages)
-    assert [value for _, value in pages[0]] == ["GC Wrapped", session.REFUSED, session.OPT_OUT]
+    assert pages == [REFUSAL] * len(pages)
 
 
 @pytest.mark.parametrize("change", ["revoked", "consent"])
@@ -192,9 +251,7 @@ def test_a_link_stops_working_on_the_next_click(
         links.revoke(served.url, ANA1)
     else:
         served.consent(T1, ANA, "local")
-    app = _page(app, ACTIVITY)
-    assert [e.value for e in app.text] == [session.REFUSED, session.OPT_OUT]
-    assert not app.metric and not app.dataframe
+    assert _refusal_page(_page(app, ACTIVITY)) == REFUSAL
 
 
 def test_usage_counts_page_loads_and_one_refusal_per_session(

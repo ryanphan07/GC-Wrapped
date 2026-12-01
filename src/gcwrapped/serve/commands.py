@@ -1,6 +1,6 @@
-"""The go-live make targets (D154, D155). Every output line is a fixed label with numbers, a UTC
-time or one of a few fixed words, shape-checked before printing: never a name, a member id, a link,
-a token, a host or a path. A refusal prints `<command>: refused: <fixed reason>`, a failure
+"""The go-live make targets (D154, D155, D158). Every output line is a fixed label with numbers, a
+UTC time or one of a few fixed words, shape-checked before printing: never a name, a member id, a
+link, a token, a host or a path. A refusal prints `<command>: refused: <fixed reason>`, a failure
 `<command>: failed at <step> (<exception type>)`.
 
 Without --synthetic the target database may be any allowed one; with it, only gcw_dev, and the
@@ -51,7 +51,9 @@ NO_OWNER = "GCW_OWNER_MEMBER is not set"
 UNKNOWN_OWNER = "GCW_OWNER_MEMBER matches no member"
 NO_WINDOW = "no go-live has started the usage window"
 SHARED_PORT = "real data needs its own GCW_SERVE_PORT, not the dev default"
+MEMBERS_USED = "a member has already used a link, so the window stays"
 REASONS = (
+    MEMBERS_USED,
     SHARED_PORT,
     SYNTHETIC_DEV_ONLY,
     UNEXPECTED_DATABASE,
@@ -73,7 +75,7 @@ REASONS = (
 
 _COMMAND = (
     r"(serve-up|serve-down|serve-status|invite-links|revoke-link|revoke-all|tunnel-up"
-    r"|tunnel-down|tunnel-status|go-live|go-dark|usage-summary)"
+    r"|tunnel-down|tunnel-status|go-live|go-dark|usage-summary|reset-window)"
 )
 SHAPES = (
     rf"{_COMMAND}: ok",
@@ -81,13 +83,16 @@ SHAPES = (
     rf"{_COMMAND}: failed at [a-z ]+ \([A-Za-z_][A-Za-z0-9_]*\)",
     rf"{_COMMAND}: refused: ({'|'.join(map(re.escape, REASONS))})",
     r"serve: (up|down)",
-    r"tunnel: (up|down|unknown|tailscale CLI not found|skipped \(TUNNEL=0\))",
+    r"tunnel: (up|down|unknown|tailscale CLI not found)",
+    r"tunnel: skipped \((TUNNEL=0|another port)\)",
     r"links active: (\d+|unknown)",
     r"last usage event: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|none|unknown)",
     r"(eligible members|active links before|links issued|links in the invite file"
     r"|active links missing from the invite file|links revoked): \d+",
     r"(active members, total|active members, days 1-7|active members, days 8-14"
     r"|page loads, activity|page loads, wrapped|refused requests): \d+",
+    r"usage rows of members: \d+",
+    r"window: (reset|not started)",
 )
 
 
@@ -278,6 +283,13 @@ def _tunnel_up(run: Run) -> None:
     tunnel.up(_port())
 
 
+def _tunnel_down(run: Run) -> None:
+    """Only a Funnel that is off or this env's port's is touched (D160)."""
+    run.step = "tunnel"
+    if not tunnel.down(_port()):
+        emit("tunnel: skipped (another port)")
+
+
 def _serve_down(run: Run) -> None:
     run.step = "docker"
     _compose("rm", "--stop", "--force", SERVICE)
@@ -335,11 +347,7 @@ def run_tunnel_up() -> int:
 
 
 def run_tunnel_down() -> int:
-    def body(run: Run) -> None:
-        run.step = "tunnel"
-        tunnel.down()
-
-    return _execute("tunnel-down", body)
+    return _execute("tunnel-down", _tunnel_down)
 
 
 def run_tunnel_status() -> int:
@@ -366,6 +374,7 @@ def run_go_live(synthetic: bool = False, use_tunnel: bool = True) -> int:
         if use_tunnel:
             run.step = "tunnel"
             tunnel.host()  # refuses a missing or logged-out CLI before anything starts
+            tunnel.require_off_or_own(_port())  # and a Funnel that is another port's (D160)
         _serve_up(run, url)
         emit("serve-up: ok")
         _invite(run, url, path, base_url)
@@ -393,9 +402,8 @@ def run_go_dark(synthetic: bool = False) -> int:
         _revoke(run, url or _database(synthetic))
 
     def turn_off(run: Run) -> None:
-        run.step = "tunnel"
         try:
-            tunnel.down()
+            _tunnel_down(run)
         except tunnel.CliMissing:  # nothing on this machine could have started one
             emit(f"tunnel: {tunnel.CliMissing.reason}")
 
@@ -412,12 +420,36 @@ def run_go_dark(synthetic: bool = False) -> int:
     return 0
 
 
+def _owner() -> str:
+    owner = GoLiveSettings().gcw_owner_member.strip()
+    if not owner:
+        raise Refusal(NO_OWNER)
+    return owner
+
+
+def run_reset_window(synthetic: bool = False) -> int:
+    def body(run: Run) -> None:
+        url = _database(synthetic)
+        owner = _owner()
+        run.step = "docker"
+        docker.start_database()
+        run.step = "usage"
+        try:
+            result = usage.reset_window(url, owner)
+        except usage.UnknownOwner:
+            raise Refusal(UNKNOWN_OWNER) from None
+        emit(f"usage rows of members: {result.member_rows}")
+        if result.member_rows:
+            raise Refusal(MEMBERS_USED)
+        emit(f"window: {'reset' if result.reset else 'not started'}")
+
+    return _execute("reset-window", body)
+
+
 def run_usage_summary(synthetic: bool = False) -> int:
     def body(run: Run) -> None:
         url = _database(synthetic)
-        owner = GoLiveSettings().gcw_owner_member.strip()
-        if not owner:
-            raise Refusal(NO_OWNER)
+        owner = _owner()
         run.step = "docker"
         docker.start_database()
         run.step = "usage"

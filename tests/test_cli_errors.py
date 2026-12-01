@@ -6,6 +6,7 @@ commands are run unpatched further down, and the import-time test proves no modu
 (and so bypasses the wrapper) when it is imported.
 """
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +26,9 @@ GOOD_DB = "GCW_DB_NAME=gcw_dev\nPOSTGRES_USER=u\nPOSTGRES_PASSWORD=p\n"
 def _run(
     code: str, env_file: Path, tmp_path: Path, extra: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    env = {"PATH": "/usr/bin:/bin", "ENV_FILE": str(env_file), **(extra or {})}
+    # The suite's `tailscale` guard stays ahead of any real one on this shorter PATH.
+    guard = Path(shutil.which("tailscale") or "").parent
+    env = {"PATH": f"{guard}:/usr/bin:/bin", "ENV_FILE": str(env_file), **(extra or {})}
     return subprocess.run(
         [sys.executable, "-c", code],
         cwd=tmp_path,

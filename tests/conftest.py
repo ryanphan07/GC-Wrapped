@@ -20,6 +20,11 @@ from gcwrapped.tagging.report import check_lines
 from isolation_guard import IsolationError, check_database_url, check_session
 from synthetic.instagram import SYNTHETIC_THREAD_IDS
 
+# D160: autouse fixtures for the whole suite. Importing them here is what installs them.
+from tailscale_stub import _no_test_runs_tailscale, tailscale_guard
+
+__all__ = ["_no_test_runs_tailscale", "tailscale_guard"]
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 

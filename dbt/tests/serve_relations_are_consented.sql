@@ -67,6 +67,23 @@ where shown.messages is distinct from counted.messages
 
 union all
 
+-- A chat name must come from a counted sender's message in that same thread (D157).
+select 'serve_thread title', shown.thread_id
+from {{ ref('serve_thread') }} as shown
+where shown.thread_title is not null
+    and not exists (
+        select 1
+        from {{ ref('stg_instagram__messages') }} as m
+        inner join ledger as l
+            on l.thread_id = m.thread_id
+            and l.sender_name = m.sender_name
+        where m.thread_id = shown.thread_id
+            and m.thread_title = shown.thread_title
+            and l.consent in ('yes', 'local')
+    )
+
+union all
+
 select 'serve_daily count', thread_id
 from (
     select thread_id, sum(messages) as messages from {{ ref('serve_daily') }} group by thread_id

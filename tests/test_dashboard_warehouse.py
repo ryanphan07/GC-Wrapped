@@ -24,6 +24,7 @@ from gcwrapped.config import get_dashboard_settings
 from gcwrapped.dashboard import ask, ask_role, queries
 from gcwrapped.db import database_url
 from gcwrapped.serve import role as serve_role
+from synthetic.instagram import SYNTHETIC_THREAD_IDS, THREADS
 from test_serve_integration import ALLOWED_COLUMNS
 
 pytestmark = pytest.mark.warehouse
@@ -390,6 +391,16 @@ def test_gcw_serve_reads_the_serving_views_only(serve_url: str) -> None:
     for relation in ("raw.messages", "enrich.message_tags", "staging.stg_instagram__messages"):
         with psycopg.connect(serve_url) as conn, pytest.raises(errors.InsufficientPrivilege):
             conn.execute(f"SELECT 1 FROM {relation} LIMIT 1")
+
+
+def test_each_built_thread_has_its_chats_name_with_its_encoding_fixed(serve_url: str) -> None:
+    # The export writes titles mojibake-encoded (one synthetic title has an emoji); D157 shows them.
+    expected = dict(zip(SYNTHETIC_THREAD_IDS, (title for _, title, _, _ in THREADS), strict=True))
+    with psycopg.connect(serve_url) as conn:
+        rows = conn.execute("SELECT thread_id, thread_title FROM serve.serve_thread").fetchall()
+    found = {str(thread): title for thread, title in rows}
+    assert found and found.items() <= expected.items()
+    assert "Weekend Crew \u2615" in found.values()
 
 
 def test_the_built_serving_views_have_the_allowed_columns_and_no_message_text(

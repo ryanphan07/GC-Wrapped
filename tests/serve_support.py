@@ -21,6 +21,8 @@ MODELS = Path(__file__).resolve().parents[1] / "dbt" / "models"
 SENTINEL = "SENTINEL"
 TEXT = "SENTINELTEXT never served"
 T1, T2 = "111", "222"
+# Chat names (D157). The first reads as Markdown and HTML, which the pages must not interpret.
+TITLES = {T1: "**SENTINELCHAT** <b>One</b>", T2: "=SENTINELCHAT Two"}
 OWNER = "SENTINELOWNER Olu"
 ANA = "SENTINELANA Ana"
 BO = "=SENTINELBO Bo"  # reads as a formula in a spreadsheet
@@ -101,7 +103,7 @@ _TABLES = """
 CREATE TABLE analytics.fct_messages (
     message_key text PRIMARY KEY, member_key text, thread_id text, sender_name text,
     sent_at timestamp, sent_at_local timestamp, word_count int, session_id text,
-    reply_seconds double precision, content text
+    reply_seconds double precision, content text, thread_title text
 );
 CREATE TABLE analytics.fct_message_text (message_key text, has_user_text boolean);
 CREATE TABLE analytics.fct_message_tags (message_key text, topic text, sentiment text);
@@ -122,9 +124,9 @@ def _plant(conn: psycopg.Connection) -> None:
             at = START + timedelta(days=i % 2, hours=number, minutes=i)
             conn.execute(
                 "INSERT INTO analytics.fct_messages VALUES "
-                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (key, member_key(thread, name), thread, name, at, at, 3, f"{thread}:s{i % 2}",
-                 60.0 * (number + 1), TEXT),
+                 60.0 * (number + 1), TEXT, TITLES[thread]),
             )  # fmt: skip
             conn.execute("INSERT INTO analytics.fct_message_text VALUES (%s, true)", (key,))
             conn.execute(
