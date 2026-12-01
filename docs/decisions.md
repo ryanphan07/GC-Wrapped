@@ -976,3 +976,26 @@ Decision:
 Alternative: one link per display name across threads; member keys as the unit of D155; a stored gcw_serve password in the env file; a mode flag on the dashboard service; counting every rerun.
 Why: a display name is not proof of one person, so joining links by it could show one member another's page, while joining counts by it can only lower the number claimed. A separate service makes publishing the Ask page need more than one mistake. A generated password is one setting fewer and none on disk.
 Tradeoff: more links to send for people in several threads. The member count can be below the true number of people. A single local-consent member shown as Others can be identified by elimination. Revoking PUBLIC rights changes databases other than the target's. A role created after serve-up gets no CONNECT through PUBLIC until it is granted.
+
+## D157 — 2026-12-01 — Serve pages: no captions; the chat's name shown (amends D154)
+Decision: The serve pages show no captions: no note that topics and mood are model estimates, no explanation of consent grouping, and no opt-out line, on the Wrapped, Activity and refusal pages. Opt-out stays in the consent text members agreed to and in the DM Ryan sends with each link. Wrapped and Activity show the chat's name as a heading, served only to members of that chat. The invite file gains a chat column so Ryan's DM can say which chat each link is for. Links and tokens are unchanged.
+Alternative: keep the opt-out line on the pages; put a readable chat slug in the URL.
+Why: Ryan wants clean pages, and opt-out is covered by the consent text and the DM. A chat name on the page lets someone in two chats tell their links apart without new links.
+Tradeoff: a member who loses the DM has no on-page pointer to opt out, and topic and mood tags appear without saying they are model estimates.
+
+## D158 — 2026-12-01 — The usage window restarts once, at the redeploy, because no link had been sent
+Decision: D155's window start moves to the first successful go-live after make reset-window. reset-window deletes the stored start only if no usage row with outcome ok exists for any link other than the owner's; otherwise it refuses. The 2026-11-30 go-live started the window before Ryan sent any link, and usage-summary showed zero events. The definitions and counts of D155 are unchanged.
+Alternative: keep the 2026-11-30 start and lose the days before the links went out.
+Why: the window measures 14 days in which members can use the pages. Before any link was sent nobody could, and with no member event recorded, nothing has been seen that the change could be tuned to.
+Tradeoff: the start rule changed after launch. The guard and this entry make the one-time exception auditable.
+
+## D159 — 2026-12-01 — Implementation details D157 and D158 leave open
+Decision:
+- The chat's name is the export's thread title, which ingest already stores with its encoding fixed. serve_thread gives the title on the thread's newest counted message that has a non-blank one, and the dbt consent check requires a served title to be on a counted message of that same thread. It is shown as it is, even where it consists of people's names.
+- The pages show it under the page title with st.text after safe_text, not in a heading element: every Streamlit heading element parses Markdown. A thread with no title shows no line, and its chat cell is empty.
+- The invite file's columns are member_name, member_id, chat, link. The chat cell goes through safe_text and the same formula guard as names.
+- The serve service has restart: unless-stopped, so a Docker restart brings it back with the password in the container; serve-down, go-dark and make down remove the container (a serve-down run while Docker is stopped removes nothing), and db has no restart policy.
+- reset-window counts every ok usage row, of any time, through a link not under the owner's display name (D156), revoked links included, and locks the usage table while it counts and deletes. It prints that count, deletes nothing but the stored start, and can be run again; the guard, not a counter, is what limits it. The count sees only rows that exist: consent-prune deletes an ineligible member's rows.
+Alternative: a title from any sender's rows; hiding a title that matches a member's name; styling a plain element with CSS; allowing reset-window only once.
+Why: reading titles only from counted messages keeps excluded senders' rows out of what is served. A rule that guesses which titles are names would miss some and hide real chat names. A heading's looks are not worth passing chat data through a Markdown parser or depending on Streamlit's CSS class names.
+Tradeoff: the name looks like body text. A title made of names is served to that chat's members. A rename shows only once a counted sender's message loaded after it carries the new title.

@@ -237,6 +237,12 @@ def test_tunnel_targets_refuse_without_the_cli(
             "revoke-link: refused: MEMBER must be a member id from the invite file",
         ),
         (["usage-summary"], {}, "usage-summary: refused: GCW_OWNER_MEMBER is not set"),
+        (["reset-window"], {}, "reset-window: refused: GCW_OWNER_MEMBER is not set"),
+        (
+            ["reset-window", "--synthetic"],
+            {"GCW_DB_NAME": "gcw_test"},
+            "reset-window: refused: SYNTHETIC=1 runs on gcw_dev only",
+        ),
         (
             ["serve-up", "--synthetic"],
             {"GCW_DB_NAME": "gcw_test"},
@@ -340,6 +346,27 @@ def test_the_serve_service_is_local_only_and_holds_one_password() -> None:
     ]
     assert "dashboard/serve.py" in service and "env_file" not in service
     assert '- "checkip.amazonaws.com:127.0.0.1"' in service  # D132
+
+
+def test_the_serve_service_comes_back_when_docker_restarts() -> None:
+    assert "\n    restart: unless-stopped\n" in _service("serve")
+
+
+@pytest.mark.parametrize("target", ["serve-down", "go-dark"])
+def test_serve_down_and_go_dark_remove_the_container(
+    dev: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    """Removing it, not only stopping it, is what ends the restart policy. go-dark has no Docker or
+    Tailscale behind it here: its earlier steps fail, and the container is still removed."""
+    calls: list[tuple[str, ...]] = []
+
+    def compose(*arguments: str, env: dict[str, str] | None = None) -> str:
+        calls.append(arguments)
+        return ""
+
+    monkeypatch.setattr(commands, "_compose", compose)
+    cli.main([target])
+    assert calls == [("rm", "--stop", "--force", "serve")]
 
 
 @pytest.mark.parametrize(

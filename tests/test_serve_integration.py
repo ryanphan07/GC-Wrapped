@@ -22,15 +22,19 @@ from serve_support import (
     BO,
     CY,
     LEE,
+    MODELS,
     NIA,
     OWNER,
+    REFERENCES,
     SENTINEL,
     T1,
     T2,
     TEXT,
+    TITLES,
     ZED,
     Warehouse,
     member_key,
+    model_sql,
     served,
 )
 
@@ -55,7 +59,14 @@ ALLOWED_COLUMNS = {
         "top_reaction_received",
     },
     "serve_links": {"link_id", "token_sha256", "member_key", "thread_id"},
-    "serve_thread": {"thread_id", "messages", "members", "sessions", "median_reply_seconds"},
+    "serve_thread": {
+        "thread_id",
+        "messages",
+        "members",
+        "sessions",
+        "median_reply_seconds",
+        "thread_title",
+    },
     "serve_wrapped": {
         "member_key",
         "thread_id",
@@ -134,6 +145,64 @@ def test_activity_names_consent_yes_only_and_groups_local_as_others(served: Ware
     everything = "".join(str(served.execute(f"SELECT * FROM serve.{view}")) for view in role.VIEWS)
     for hidden in (LEE, NIA, ZED, TEXT, "💀"):
         assert hidden not in everything
+
+
+def _titles(warehouse: Warehouse) -> dict[object, object]:
+    return dict(warehouse.execute("SELECT thread_id, thread_title FROM serve.serve_thread"))  # type: ignore[arg-type]
+
+
+def test_each_thread_has_its_own_chat_name(served: Warehouse) -> None:
+    assert _titles(served) == TITLES
+
+
+def test_the_chat_name_is_the_newest_counted_messages_that_has_one(served: Warehouse) -> None:
+    def retitle(title: str | None, where: str, *params: object) -> None:
+        query = f"UPDATE analytics.fct_messages SET thread_title = %s {where}"
+        served.execute(query, title, *params)
+
+    def newest(title: str | None, sender: str) -> None:
+        """Retitle one of the sender's messages in T1 and make it the thread's newest."""
+        served.execute(
+            "UPDATE analytics.fct_messages SET thread_title = %s, sent_at = "
+            "(SELECT max(sent_at) + interval '1 minute' FROM analytics.fct_messages) "
+            "WHERE message_key = (SELECT max(message_key) FROM analytics.fct_messages "
+            "WHERE thread_id = %s AND sender_name = %s)",
+            title,
+            T1,
+            sender,
+        )
+
+    newest("SENTINELCHAT renamed", LEE)  # consent local is counted
+    assert _titles(served)[T1] == "SENTINELCHAT renamed"
+    newest("  ", ANA)  # a blank title is passed over
+    assert _titles(served)[T1] == "SENTINELCHAT renamed"
+    newest("SENTINELCHAT declined", NIA)  # never read from an excluded sender's rows
+    newest("SENTINELCHAT unanswered", ZED)
+    assert _titles(served) == {T1: "SENTINELCHAT renamed", T2: TITLES[T2]}
+    retitle(None, "WHERE thread_id = %s", T1)
+    assert _titles(served)[T1] is None
+    assert served.execute("SELECT count(*) FROM serve.serve_thread") == [(2,)]
+
+
+def test_the_dbt_check_rejects_another_chats_name(served: Warehouse) -> None:
+    check = (MODELS.parent / "tests" / "serve_relations_are_consented.sql").read_text("utf-8")
+    check = check.replace(
+        "{{ member_key('thread_id', 'sender_name') }}", "md5(thread_id || '-' || sender_name)"
+    )
+    for reference, relation in REFERENCES.items():
+        check = check.replace("{{ " + reference + " }}", relation)
+    assert served.execute(check.replace("%", "%%")) == []
+    # a view that served every thread the other thread's name
+    served.execute(
+        "CREATE OR REPLACE VIEW serve.serve_thread AS "
+        + model_sql("serve/serve_thread").replace(
+            "c.thread_id = totals.thread_id", "c.thread_id <> totals.thread_id"
+        )
+    )
+    assert sorted(served.execute(check.replace("%", "%%"))) == [
+        ("serve_thread title", T1),
+        ("serve_thread title", T2),
+    ]
 
 
 def test_a_consent_change_applies_to_the_views_at_once(served: Warehouse) -> None:
@@ -254,8 +323,16 @@ def test_one_link_per_eligible_member_and_only_hashes_in_the_database(
     assert first == links.Invited(eligible=6, active_before=0, issued=6, without_token=0, in_file=6)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     with path.open(newline="", encoding="utf-8") as handle:
+        assert handle.readline() == "member_name,member_id,chat,link\n"
+        handle.seek(0)
         rows = list(csv.DictReader(handle))
     assert {row["member_id"] for row in rows} == ELIGIBLE
+    # each member's own chat; a formula-like title is neutralised
+    chats = {T1: TITLES[T1], T2: f"'{TITLES[T2]}"}
+    assert {row["member_id"]: row["chat"] for row in rows} == {
+        key: chats[T1 if key in {member_key(T1, n) for n in (OWNER, ANA, BO)} else T2]
+        for key in ELIGIBLE
+    }
     names = sorted(row["member_name"] for row in rows)
     # a shared name carries its thread; a formula-like one is neutralised
     assert names == sorted(
@@ -295,7 +372,68 @@ def test_a_rerun_keeps_known_links_under_the_new_address(served: Warehouse, tmp_
     assert (lost.issued, lost.without_token, lost.in_file) == (0, 6, 0)
 
 
-@pytest.mark.parametrize("content", ["name,link\n", "member_name,member_id,link\na,b,c\n", ""])
+def _old_form(path: Path) -> str:
+    """Rewrite the invite file as invite-links wrote it before D157, with no chat column."""
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(("member_name", "member_id", "link"))
+        writer.writerows((r["member_name"], r["member_id"], r["link"]) for r in rows)
+    return path.read_text(encoding="utf-8")
+
+
+def test_an_old_invite_file_is_upgraded_with_the_same_links(
+    served: Warehouse, tmp_path: Path
+) -> None:
+    path = tmp_path / "invite.csv"
+    tokens = _issue(served, path)
+    new = path.read_text(encoding="utf-8")
+    old = _old_form(path)
+    assert "SENTINELCHAT" not in old
+    stored = served.execute("SELECT * FROM serve.links ORDER BY link_id")
+
+    upgraded = links.invite(served.url, BASE, path)
+    assert upgraded == links.Invited(
+        eligible=6, active_before=6, issued=0, without_token=0, in_file=6
+    )
+    assert path.read_text(encoding="utf-8") == new
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert served.execute("SELECT * FROM serve.links ORDER BY link_id") == stored
+    for token in tokens.values():
+        assert access.read(_serve_url(), _hash(token), "serve_wrapped").rows["serve_wrapped"]
+
+
+def test_a_chat_name_with_line_breaks_leaves_a_file_that_reads_back(
+    served: Warehouse, tmp_path: Path
+) -> None:
+    served.execute("UPDATE analytics.fct_messages SET thread_title = %s", 'a,"b"\r\nc\rd')
+    path = tmp_path / "invite.csv"
+    tokens = _issue(served, path)
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 1 + len(tokens)
+    assert links.invite(served.url, BASE, path).without_token == 0
+
+
+def test_a_chat_without_a_name_has_an_empty_cell(served: Warehouse, tmp_path: Path) -> None:
+    served.execute("UPDATE analytics.fct_messages SET thread_title = NULL")
+    path = tmp_path / "invite.csv"
+    _issue(served, path)
+    with path.open(newline="", encoding="utf-8") as handle:
+        assert {row["chat"] for row in csv.DictReader(handle)} == {""}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "name,link\n",
+        "member_name,member_id,link\na,b,c\n",
+        "",
+        # a row of the other form's width, under either header
+        f"member_name,member_id,link\na,b,c,{BASE}/?k={'a' * 43}\n",
+        f"member_name,member_id,chat,link\na,b,{BASE}/?k={'a' * 43}\n",
+        f"member_name,member_id,link,chat\na,b,c,{BASE}/?k={'a' * 43}\n",
+    ],
+)
 def test_a_file_invite_links_did_not_write_is_left_alone(
     served: Warehouse, tmp_path: Path, content: str
 ) -> None:
@@ -321,6 +459,8 @@ def test_a_link_reads_only_its_members_rows(served: Warehouse, tmp_path: Path) -
         assert {row["thread_id"] for row in mine.rows[view]} == {T2}, view
     text = str(mine.rows)
     assert BO not in text and LEE not in text
+    assert [row["thread_title"] for row in mine.rows["serve_thread"]] == [TITLES[T2]]
+    assert TITLES[T1] not in text
 
 
 def test_a_view_without_a_scope_is_not_read(served: Warehouse, tmp_path: Path) -> None:
@@ -629,6 +769,103 @@ def test_usage_summary_counts_a_planted_log(
         "refused requests: 2",
         "usage-summary: ok",
     ]
+
+
+# --- reset-window (D158) --------------------------------------------------------------------------
+
+
+def _start(warehouse: Warehouse) -> list[tuple[object, ...]]:
+    return warehouse.execute("SELECT started_at FROM serve.go_live")
+
+
+def _refused(warehouse: Warehouse) -> None:
+    warehouse.execute("INSERT INTO serve.usage (outcome) VALUES ('refused')")
+
+
+def test_reset_window_passes_owner_and_refused_rows_and_the_next_go_live_starts_anew(
+    served: Warehouse,
+    fakes: Fakes,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert commands.run_go_live() == 0
+    first = _start(served)
+    for thread in (T1, T2):  # the owner, under either link
+        _usage(served, member_key(thread, OWNER))
+    _refused(served)
+    stored = "SELECT (SELECT count(*) FROM serve.links), (SELECT count(*) FROM serve.usage)"
+    before = served.execute(stored)
+    capsys.readouterr()
+
+    assert commands.run_reset_window() == 0
+    reset = _lines(capsys)
+    assert reset == ["usage rows of members: 0", "window: reset", "reset-window: ok"]
+    assert _start(served) == [] and served.execute(stored) == before  # only the start goes
+    assert commands.run_usage_summary() == 1
+    assert _lines(capsys) == ["usage-summary: refused: no go-live has started the usage window"]
+
+    assert commands.run_reset_window() == 0
+    assert _lines(capsys) == ["usage rows of members: 0", "window: not started", "reset-window: ok"]
+
+    assert commands.run_go_live() == 0
+    second = _start(served)
+    assert len(second) == 1 and second != first
+    assert commands.run_go_live() == 0
+    assert _start(served) == second
+
+    printed = "\n".join(reset) + caplog.text
+    for secret in (SENTINEL, *ELIGIBLE):
+        assert secret not in printed
+
+
+@pytest.mark.parametrize("case", ["now", "before the window", "revoked link"])
+def test_reset_window_refuses_once_a_member_has_used_a_link(
+    served: Warehouse,
+    fakes: Fakes,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    _issue(served, tmp_path / "invite.csv")
+    links.start_window(served.url)
+    started = _start(served)
+    ana = member_key(T1, ANA)
+    at = datetime(2000, 1, 1, tzinfo=UTC) if case == "before the window" else None
+    _usage(served, ana, at)
+    _usage(served, member_key(T2, CY), at, "activity")
+    _usage(served, member_key(T1, OWNER))
+    _refused(served)
+    if case == "revoked link":
+        links.revoke(served.url)
+
+    assert commands.run_reset_window() == 1
+    assert _lines(capsys) == [
+        "usage rows of members: 2",
+        "reset-window: refused: a member has already used a link, so the window stays",
+    ]
+    assert _start(served) == started
+
+
+@pytest.mark.parametrize(
+    ("owner", "reason"),
+    [
+        ("", "GCW_OWNER_MEMBER is not set"),
+        ("f" * 32, "GCW_OWNER_MEMBER matches no member"),
+    ],
+)
+def test_reset_window_refuses_without_a_known_owner(
+    served: Warehouse,
+    fakes: Fakes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    owner: str,
+    reason: str,
+) -> None:
+    links.start_window(served.url)
+    monkeypatch.setenv("GCW_OWNER_MEMBER", owner)
+    assert commands.run_reset_window() == 1
+    assert _lines(capsys) == [f"reset-window: refused: {reason}"]
+    assert len(_start(served)) == 1
 
 
 @pytest.mark.parametrize(

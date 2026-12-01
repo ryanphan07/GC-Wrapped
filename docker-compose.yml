@@ -102,9 +102,11 @@ services:
   # gcw_serve with a password `gcw serve-up` makes for that start, and gets no other credential and
   # no model URL. The Streamlit flags override .streamlit/config.toml for a public address:
   # websocket connections only under this machine's names or a Tailscale one, no error details,
-  # developer menu or help links, and small message sizes.
+  # developer menu or help links, and small message sizes. It restarts with Docker, keeping the
+  # password in the container; serve-down and go-dark remove the container, which ends that.
   serve:
     profiles: ["serve"]
+    restart: unless-stopped
     build:
       context: .
       dockerfile: dashboard/Dockerfile

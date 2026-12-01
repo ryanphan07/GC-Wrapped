@@ -1,4 +1,5 @@
-"""Serve mode's Activity page (D154): the link's own thread, counts and timings only.
+"""Serve mode's Activity page (D154): the link's own thread, under its name (D157), counts and
+timings only.
 
 No thread picker. Names appear for members whose consent is yes; the view groups the rest.
 """
@@ -17,11 +18,7 @@ def _duration(seconds: float | None) -> str:
 
 served = session.load("serve_thread", "serve_daily", "serve_hours", "serve_leaderboard")
 st.title("Activity")
-st.caption(
-    "Only members who opted in are counted. A member is named only if they agreed to that; the "
-    "rest are grouped as Others. No message text is shown."
-)
-# A working link has a counted message in its thread, so there is exactly one row.
+session.chat_name(served)
 (thread,) = served.rows["serve_thread"]
 
 c1, c2, c3, c4 = st.columns(4)
@@ -64,5 +61,4 @@ st.bar_chart(
     x="hour_of_day",
     y="messages",
 )
-st.caption(session.OPT_OUT)
 session.loaded("activity", served.link_id)

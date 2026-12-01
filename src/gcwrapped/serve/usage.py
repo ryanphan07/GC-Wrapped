@@ -1,8 +1,8 @@
-"""`make usage-summary`: the D155 counts, and no other.
+"""`make usage-summary` (the D155 counts, and no other) and `make reset-window` (D158).
 
-- The window is 14 days from the first successful go-live; days 1-7 are its first seven 24-hour
-  periods, days 8-14 the other seven. Nothing outside it is counted, except that "links issued"
-  counts every link made before it ended.
+- The window is 14 days from the first successful go-live, or the first one after a reset-window;
+  days 1-7 are its first seven 24-hour periods, days 8-14 the other seven. Nothing outside it is
+  counted, except that "links issued" counts every link made before it ended.
 - People are told apart by display name, the one identity shared across threads (D64): someone with
   links in two threads is one active member, and two people with one name count once, so the count
   of members can fall short but a person under one name is never counted twice.
@@ -72,22 +72,48 @@ def summarize(
     )
 
 
+def _links(conn: psycopg.Connection, owner_member: str) -> tuple[str, list[Link]]:
+    """(the owner's display name, every link with its person's), or UnknownOwner."""
+    names: dict[str, str] = dict(
+        conn.execute("SELECT DISTINCT member_key, sender_name FROM analytics.fct_messages")
+    )
+    if owner_member not in names:
+        raise UnknownOwner
+    return names[owner_member], [
+        # A member who left the warehouse keeps their key as their name.
+        Link(link_id, names.get(str(member)) or str(member), created)
+        for link_id, member, created in conn.execute(
+            "SELECT link_id, member_key, created_at FROM serve.links"
+        )
+    ]
+
+
 def read(url: str, owner_member: str) -> Summary:
     with psycopg.connect(url) as conn:
-        names: dict[str, str] = dict(
-            conn.execute("SELECT DISTINCT member_key, sender_name FROM analytics.fct_messages")
-        )
-        if owner_member not in names:
-            raise UnknownOwner
+        owner, links = _links(conn, owner_member)
         window = conn.execute("SELECT started_at FROM serve.go_live").fetchone()
         if window is None:
             raise NoWindow
-        links = [
-            # A member who left the warehouse keeps their key as their name.
-            Link(link_id, names.get(str(member)) or str(member), created)
-            for link_id, member, created in conn.execute(
-                "SELECT link_id, member_key, created_at FROM serve.links"
-            )
-        ]
         events = [Event(*row) for row in conn.execute("SELECT link_id, page, at FROM serve.usage")]
-    return summarize(window[0], names[owner_member], links, events)
+    return summarize(window[0], owner, links, events)
+
+
+@dataclass(frozen=True)
+class Reset:
+    member_rows: int  # page loads through any link but the owner's; above 0, nothing was changed
+    reset: bool  # a stored start was deleted
+
+
+def reset_window(url: str, owner_member: str) -> Reset:
+    """Forget the window's start (D158) so the next go-live sets a new one, unless a member has
+    ever loaded a page. Refused requests and the owner's loads do not count."""
+    with psycopg.connect(url) as conn:
+        # No usage row can arrive between the count and the delete.
+        conn.execute("LOCK TABLE serve.usage IN SHARE MODE")
+        owner, links = _links(conn, owner_member)
+        members = {x.link_id for x in links if x.person != owner}
+        loads = conn.execute("SELECT link_id FROM serve.usage WHERE outcome = 'ok'")
+        member_rows = sum(link_id in members for (link_id,) in loads)
+        if member_rows:
+            return Reset(member_rows, False)
+        return Reset(0, conn.execute("DELETE FROM serve.go_live").rowcount > 0)

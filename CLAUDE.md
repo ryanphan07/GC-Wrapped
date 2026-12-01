@@ -54,12 +54,13 @@ make airflow-up                  # Airflow UI :8080
 make dashboard-up                # starts db, llm (promoted model), embed and the Streamlit dashboard on 127.0.0.1 (activity, Wrapped and Ask pages, D123), and creates or updates gcw_ask (D127): needs GCW_ASK_PASSWORD, unlike every other password in the env file, and a built warehouse. Real-data runs are Ryan's; never ask for what its pages show.
 make serve-up [SYNTHETIC=1]      # serve mode (D154): starts db and the `serve` service only, on 127.0.0.1:GCW_SERVE_PORT, and sets gcw_serve up with a new password; needs a built warehouse. Real-data runs of this and every target below are Ryan's; never ask for a link, a member id or what a page shows.
 make serve-down / serve-status [SYNTHETIC=1]  # stop the serve container / serve and tunnel up or down, working links, last usage time; fixed lines
-make invite-links [SYNTHETIC=1]  # a link for each eligible member without one; names, ids and links go to GCW_INVITE_FILE (outside the repo, mode 0600; SYNTHETIC=1: a temporary directory), counts to the terminal
+make invite-links [SYNTHETIC=1]  # a link for each eligible member without one; names, ids, chat names and links go to GCW_INVITE_FILE (outside the repo, mode 0600; SYNTHETIC=1: a temporary directory), counts to the terminal; an older file without chat names is upgraded with the same links (D157)
 make revoke-link MEMBER=<id> / revoke-all [SYNTHETIC=1]  # revoke one member's link / every link
 make tunnel-up / tunnel-down / tunnel-status  # Tailscale Funnel for the serve port only; refuses without the CLI. Never run these: Ryan installs and logs in to Tailscale
-make go-live [SYNTHETIC=1] [TUNNEL=0]  # serve-up, invite-links, tunnel-up, serve-status; the first success starts the D155 usage window; TUNNEL=0 needs SYNTHETIC=1
+make go-live [SYNTHETIC=1] [TUNNEL=0]  # serve-up, invite-links, tunnel-up, serve-status; the first success, or the first after reset-window, starts the D155 usage window; TUNNEL=0 needs SYNTHETIC=1
 make go-dark [SYNTHETIC=1]       # revoke-all, tunnel-down, serve-down, each tried even if an earlier one fails
 make usage-summary [SYNTHETIC=1]  # the D155 counts and nothing else; refuses if GCW_OWNER_MEMBER is unset or unknown, or no window has started
+make reset-window [SYNTHETIC=1]  # D158: deletes the usage window's stored start so the next go-live sets a new one; refused if any link other than the owner's ever loaded a page, or GCW_OWNER_MEMBER is unset or unknown; fixed lines. Real-data runs are Ryan's.
 make e2e [ENV_FILE=...]         # one-command end to end
 make consent-template / consent-load  # per-sender consent ledger (GCW_CONSENT_LEDGER): create/extend, then validate + load
 make redaction-audit            # redact all ingested messages in memory, aggregate counts only. You run it only with the default .env; real-data runs are Ryan's.
@@ -101,7 +102,7 @@ Model changes follow the D93 protocol (arms per D98: A Qwen3.5-4B, B Qwen3.5-2B;
 Phase 4 (D144), one session per brief; the brief decides scope.
 - B1: done. S1a (split, classifier arm (a), `make classifier-eval`), S1b (encoder fit check; it failed, so arm (b) is dropped, D151) and Ryan's single real run of `make classifier-eval` (arm (a) fails the margin, D152).
 - B2: done (PR #64): results recorded in METRICS.md, README and decisions (D152, D153).
-- B3: in progress (D154, D155). Serve mode and its targets are built on synthetic data (D156); Ryan's phone check, the real `make go-live`, the usage window and its usage rows are left.
+- B3: in progress (D154, D155). Serve mode is built (D156) and live on real data since 2026-11-30; its pages carry no captions and show the chat's name (D157), and the usage window restarts at the redeploy (D158). Ryan's redeploy, sending the links, the usage window and its usage rows are left.
 
 Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (D119).
 

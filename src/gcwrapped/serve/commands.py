@@ -1,6 +1,6 @@
-"""The go-live make targets (D154, D155). Every output line is a fixed label with numbers, a UTC
-time or one of a few fixed words, shape-checked before printing: never a name, a member id, a link,
-a token, a host or a path. A refusal prints `<command>: refused: <fixed reason>`, a failure
+"""The go-live make targets (D154, D155, D158). Every output line is a fixed label with numbers, a
+UTC time or one of a few fixed words, shape-checked before printing: never a name, a member id, a
+link, a token, a host or a path. A refusal prints `<command>: refused: <fixed reason>`, a failure
 `<command>: failed at <step> (<exception type>)`.
 
 Without --synthetic the target database may be any allowed one; with it, only gcw_dev, and the
@@ -51,7 +51,9 @@ NO_OWNER = "GCW_OWNER_MEMBER is not set"
 UNKNOWN_OWNER = "GCW_OWNER_MEMBER matches no member"
 NO_WINDOW = "no go-live has started the usage window"
 SHARED_PORT = "real data needs its own GCW_SERVE_PORT, not the dev default"
+MEMBERS_USED = "a member has already used a link, so the window stays"
 REASONS = (
+    MEMBERS_USED,
     SHARED_PORT,
     SYNTHETIC_DEV_ONLY,
     UNEXPECTED_DATABASE,
@@ -73,7 +75,7 @@ REASONS = (
 
 _COMMAND = (
     r"(serve-up|serve-down|serve-status|invite-links|revoke-link|revoke-all|tunnel-up"
-    r"|tunnel-down|tunnel-status|go-live|go-dark|usage-summary)"
+    r"|tunnel-down|tunnel-status|go-live|go-dark|usage-summary|reset-window)"
 )
 SHAPES = (
     rf"{_COMMAND}: ok",
@@ -88,6 +90,8 @@ SHAPES = (
     r"|active links missing from the invite file|links revoked): \d+",
     r"(active members, total|active members, days 1-7|active members, days 8-14"
     r"|page loads, activity|page loads, wrapped|refused requests): \d+",
+    r"usage rows of members: \d+",
+    r"window: (reset|not started)",
 )
 
 
@@ -412,12 +416,36 @@ def run_go_dark(synthetic: bool = False) -> int:
     return 0
 
 
+def _owner() -> str:
+    owner = GoLiveSettings().gcw_owner_member.strip()
+    if not owner:
+        raise Refusal(NO_OWNER)
+    return owner
+
+
+def run_reset_window(synthetic: bool = False) -> int:
+    def body(run: Run) -> None:
+        url = _database(synthetic)
+        owner = _owner()
+        run.step = "docker"
+        docker.start_database()
+        run.step = "usage"
+        try:
+            result = usage.reset_window(url, owner)
+        except usage.UnknownOwner:
+            raise Refusal(UNKNOWN_OWNER) from None
+        emit(f"usage rows of members: {result.member_rows}")
+        if result.member_rows:
+            raise Refusal(MEMBERS_USED)
+        emit(f"window: {'reset' if result.reset else 'not started'}")
+
+    return _execute("reset-window", body)
+
+
 def run_usage_summary(synthetic: bool = False) -> int:
     def body(run: Run) -> None:
         url = _database(synthetic)
-        owner = GoLiveSettings().gcw_owner_member.strip()
-        if not owner:
-            raise Refusal(NO_OWNER)
+        owner = _owner()
         run.step = "docker"
         docker.start_database()
         run.step = "usage"

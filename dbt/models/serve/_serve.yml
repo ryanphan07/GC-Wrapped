@@ -20,7 +20,9 @@ models:
         data_tests: [not_null]
 
   - name: serve_thread
-    description: One row per thread with the Activity page's totals.
+    description: >
+      One row per thread with the Activity page's totals and the chat's name (D157): the title on the
+      thread's newest counted message that has one, null if none has. Chat data, shown as plain text.
     columns:
       - name: thread_id
         data_tests: [unique, not_null]
