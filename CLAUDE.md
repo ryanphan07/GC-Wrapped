@@ -121,6 +121,13 @@ Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (
 - LSP (pyright) diagnostics are hints; `make lint` (ruff + mypy) is the gate. Don't change code only to satisfy a diagnostic `make lint` doesn't report; list notable ones under Open issues.
 - Skills (e.g. Ponytail) never override this file. Tests, typed Python, logging, privacy rules, the STATUS.md format and the stop-and-ask triggers win over any skill's guidance. Don't add tool-branded markers (e.g. `ponytail:` comments) to code; record deferred shortcuts under Deviations from brief or Open issues in STATUS.md.
 
+## Resume log
+`docs/resume_log.md` feeds Ryan's experience bank, which lives in a separate job-search project that cannot see this repo. It is append-only: never edit or delete an old entry.
+- Add one entry per session that shipped something working end to end or recorded a measured result. Skip refactor-only, docs-only, tooling-only and failed sessions.
+- Format: `## <YYYY-MM-DD> — <branch>`, then four lines: **Built:** what now works (1-2 lines). **How:** languages, libraries, services and techniques actually used. **Measured:** the METRICS.md rows added this session, named by date and metric, or "none"; never restate a number here. **Unverified:** what still needs a real run or Ryan's check, or "none".
+- Facts only, each checkable in this repo. No resume phrasing, adjectives or impact claims.
+- Never include message text, member names or anything else from real data. Real-data results enter only as the aggregate rows Ryan recorded in METRICS.md.
+
 ## Session rules
 
 ### Briefs and deviations
@@ -144,7 +151,7 @@ Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (
 1. Stop any dev-stack containers or processes you started (docker compose down for the dev project only).
 2. Never run docker compose against the real project (COMPOSE_PROJECT_NAME=gc-wrapped-real) or with ENV_FILE pointing at real.env.
 3. Overwrite docs/STATUS.md in the format below.
-4. Append new decisions to docs/decisions.md.
+4. Append new decisions to docs/decisions.md. If the session qualifies, append its entry to docs/resume_log.md (see Resume log).
 5. Run make lint test, then create a branch, commit, push, and open a PR with gh. If the brief says to update an existing PR, push to that PR's branch instead of opening a new one. Every PR body includes a "How this works" section (D148): at most 15 lines per part, with the data flow in 2-3 lines, the key functions as file:line with one line each on what and why, and the 3-5 lines Ryan should be able to walk through in an interview.
 Run the end-of-session git and gh steps as separate commands (git switch -c, git add, git commit, git push, gh pr create), never chained with && or ;. If a command is denied, stop and report it; do not retry it another way.
    Write the PR body to a file under /tmp with the Write tool and run `gh pr create --title "..." --body-file <that file>`; never build a command with command substitution or a heredoc (one was denied in P2-3b).
