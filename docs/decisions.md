@@ -1005,3 +1005,9 @@ Decision: tunnel-up, tunnel-down and the tunnel steps of go-live and go-dark rea
 Alternative: forbid tunnel targets under SYNTHETIC=1; leave db without a policy and rerun go-live after any Docker restart.
 Why: the Funnel is state of the whole machine, so ownership must be checked against the port it serves, not a flag; a synthetic Funnel stays possible when the real site is down. A serve container that comes back without its database only shows an error page.
 Tradeoff: with an unreadable status, go-dark can leave a Funnel up (pointing at a removed container with every link revoked). The dev db also comes back after a Docker restart if it was running.
+
+## D161 — 2026-12-02 — Planning moves to a Claude Code session that reads the repo
+Decision: planning runs as a Claude Code session on Ryan's personal account with this repo cloned, following `docs/planner.md`; build sessions stay on his other account and follow CLAUDE.md. The planner reads STATUS.md, decisions, PR diffs and CI from GitHub itself, so Ryan no longer pastes STATUS.md or PR bundles. It never edits code, tests or config; docs-only changes it may open as PRs when it can push. The project brief moves into `docs/plan.md`. Ryan still pastes briefs into build sessions, merges every PR, and runs every real-data command.
+Alternative: keep planning in a claude.ai Project chat that cannot see the repo, fed by `gcw-status` and the `gcw-review` bundle.
+Why: the paste loop cost Ryan a step per session and per PR and could truncate; briefs written without the repo got file names and helpers wrong (Deviations from brief); the planner can now check its own claims against the code. The Zugzwang repo already runs this split.
+Tradeoff: planning reads files and so spends more of a plan's usage limit; the planner's instructions now live in a public repo, so they hold no personal or real-data details. Planner and build session must stay separate so a session never reviews code it wrote.
