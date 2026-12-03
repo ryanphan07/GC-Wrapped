@@ -1,6 +1,8 @@
 # GC Wrapped
 
-Group chat analytics platform: chat exports → Postgres warehouse (dbt) → LLM enrichment → RAG Q&A with citations → "Wrapped" profile per member. Resume project for Ryan Phan (new-grad SWE / data eng). Planning happens in a separate claude.ai project; this file is what you need to work in the repo.
+Group chat analytics platform: chat exports → Postgres warehouse (dbt) → LLM enrichment → RAG Q&A with citations → "Wrapped" profile per member. Resume project for Ryan Phan (new-grad SWE / data eng). Planning happens in a separate Claude Code planning session on another account that reads this repo but never changes code (D161); this file is what a build session needs to work in the repo. The plan of record is `docs/plan.md`.
+
+Roles: build sessions (the default) follow this file. A planning session (Ryan says it is one, or it was told to read `docs/planner.md`) follows `docs/planner.md` instead of "Every session" and "Session end"; the privacy rules, the real-data boundary and "Numbers and decisions" bind both.
 
 ## Every session
 Context is cleared after every session. Anything not written into the repo is lost, so write it down.
@@ -132,7 +134,7 @@ Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (
 ## Session rules
 
 ### Briefs and deviations
-- Session briefs are written in a planning chat that cannot see this repo. File names, paths, and helper names in a brief may be wrong.
+- Session briefs are written by a planning session that reads main on GitHub but not your branch or Ryan's machine. File names, paths, and helper names in a brief may still be wrong.
 - For factual mismatches, adapt minimally and record each one under "Deviations from brief" in docs/STATUS.md.
 - Stop and ask (end the session without opening a PR and state the question) only if:
   1. the brief doesn't answer a design question;
