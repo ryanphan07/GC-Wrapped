@@ -105,6 +105,7 @@ Phase 4 (D144), one session per brief; the brief decides scope.
 - B1: done. S1a (split, classifier arm (a), `make classifier-eval`), S1b (encoder fit check; it failed, so arm (b) is dropped, D151) and Ryan's single real run of `make classifier-eval` (arm (a) fails the margin, D152).
 - B2: done (PR #64): results recorded in METRICS.md, README and decisions (D152, D153).
 - B3: in progress (D154, D155). Serve mode is built (D156) and live on real data since 2026-11-30; its pages carry no captions and show the chat's name (D157), and the usage window restarts at the redeploy (D158). Ryan's redeploy, sending the links, the usage window and its usage rows are left.
+- B4 (planned, not started): the answer-model experiment, Qwen4-35B-A3B on the Windows host against the 4B, answers only. D162 and D163 are reserved for it: its first brief appends them verbatim, so no other session uses those numbers. It starts only after B3's usage window ends.
 
 Earlier phases: the Phase 3 burst is complete; the usage window stays deferred (D119).
 
