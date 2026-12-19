@@ -2,6 +2,22 @@
 
 GC Wrapped turns an Instagram group-chat export into a Postgres warehouse (dbt), tags messages by topic and sentiment, answers questions about the chat with citations to the source messages, and shows the result in a Streamlit dashboard: chat activity, a per-member "Wrapped" card and an Ask page. All model work runs on one machine with llama.cpp, model work on message text needs each sender's opt-in, and model and retrieval choices are measured against eval rules written down before the runs. It is a local application: nothing is hosted elsewhere, and the quickstart runs on synthetic data. An optional [go-live](#go-live-phase-4) shows two read-only pages from the same machine.
 
+## Results at a glance
+
+A snapshot of measured rows from [METRICS.md](METRICS.md), copied as recorded (D164). Real-data rows were run by the repo owner on the 11 consented chats; questions and labels are hand-written by one annotator, so intervals are wide. Brackets are 95% intervals.
+
+| Area | Result | Measured |
+| --- | --- | --- |
+| [Data](METRICS.md#pipeline) | 10,796 messages from 11 Instagram group chats; all 58 members opted in per sender; idempotent re-ingest (0 inserted on rerun) | 2026-11-15 |
+| [dbt](METRICS.md#dbt) | 21 models, 201 data tests, 15 unit tests; CI builds them on every push | 2026-11-29 |
+| [Tagging](METRICS.md#tagging-eval) | Qwen3.5-4B topic accuracy 0.462 [0.392, 0.533] on 199 hand labels (majority baseline 0.241); 6,015 messages tagged locally, 0 failures | 2026-11-24 |
+| [Retrieval](METRICS.md#retrieval-eval) | Vector recall@5 0.707 [0.555, 0.824], MRR@10 0.526 on 41 hand-written questions; p50 0.425 s per question; hybrid did not clear its win rule | 2026-11-28 |
+| [Answers](METRICS.md#answer-eval) | Prompt A/B: citation hit rate 0.463 → 0.634, paired difference +0.171 [0.073, 0.293]; prompt B promoted by its pre-registered rule | 2026-11-28 |
+| [Hand grading](METRICS.md#answer-eval) | One grader, 41 answers, each checked against its cited messages: accuracy 0.512 [0.365, 0.657], precision 0.808, supported by citations 0.885 | 2026-11-28 |
+| [Classifier](METRICS.md#tagger-classifier) | Logistic regression on stored vectors: topic accuracy 0.362 vs the LLM's 0.462, difference −0.101 [−0.176, −0.025]; failed its pre-registered margin, so the LLM tagger stays | 2026-11-29 |
+
+Everything runs on one laptop with local models, at $0 in API cost.
+
 ## Architecture
 
 ```mermaid
@@ -145,7 +161,7 @@ After `consent-load`, search, answers, new tagging runs and Wrapped cards alread
 
 ## Results
 
-Measured results, each with its date, commit and dataset, are in [METRICS.md](METRICS.md). Current project state is in [docs/STATUS.md](docs/STATUS.md).
+Measured results, each with its date, commit and dataset, are in [METRICS.md](METRICS.md); [Results at a glance](#results-at-a-glance) above copies a few of them. Current project state is in [docs/STATUS.md](docs/STATUS.md).
 
 ## Quickstart on synthetic data
 

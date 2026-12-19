@@ -175,7 +175,7 @@ Sections, in this order:
 Done and Deviations cover this session only. Open issues and questions carry forward until resolved; when one is resolved, say so once under Done, then drop it.
 
 ### Numbers and decisions
-- Measured numbers (test and model counts, runtimes, eval scores, latency, cost) appear only in METRICS.md and the current docs/STATUS.md. Other docs, including this file, link to METRICS.md instead of stating numbers.
+- Measured numbers (test and model counts, runtimes, eval scores, latency, cost) appear only in METRICS.md and the current docs/STATUS.md. Other docs, including this file, link to METRICS.md instead of stating numbers. The one exception is README.md's "Results at a glance" table (D164): it copies values from existing METRICS.md rows, each with that row's date and a link to its section; a session changes it only by copying a newer row, never with a new number.
 - Cite a PR-branch commit as <sha> (PR #n).
 - Every METRICS.md row has a date and commit SHA, plus model and dataset version for eval results. Add new rows; never edit or delete an existing row. Never round up or estimate.
 - docs/decisions.md is append-only. Each entry has an ID and date in its header ("## D<n> — <YYYY-MM-DD> — <title>"). To revise a decision, add a new entry that says "Supersedes D<n>"; never edit an old entry.
