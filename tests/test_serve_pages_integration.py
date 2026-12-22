@@ -157,6 +157,13 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
     assert not app.selectbox and not app.text_input and not app.chat_input and not app.button
 
 
+def test_the_refusal_says_to_open_the_sent_link_again() -> None:
+    # A refresh or a late return lands here too: the token is off the address by then.
+    assert session.REFUSED == (
+        "Open this page again from the link Ryan sent you. If that does not work, message Ryan."
+    )
+
+
 def test_a_joined_emoji_reaches_the_pages_whole(served: Warehouse, tokens: dict[str, str]) -> None:
     family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
     served.execute(

@@ -16,7 +16,7 @@ Deviations from brief:
 - The dev serve stack was started with `make go-live SYNTHETIC=1 TUNNEL=0` and a failing stub `tailscale` first on PATH, so the installed CLI was not run.
 
 Checks (dev stack):
-- make lint pass; make test 1403 passed, 1 skipped; make test-integration 406 passed, 7 skipped.
+- make lint pass; make test 1402 passed, 1 skipped; make test-integration 407 passed, 7 skipped.
 - `docker inspect` of the dev serve container: memory limit 1073741824 bytes, healthy, not OOM-killed, no restarts. `docker stats` after loading the pages: 165.5MiB / 1GiB.
 - Both serve pages and the no-token page were loaded from that container over its websocket with a synthetic link: no exception element. Not seen in a browser.
 
