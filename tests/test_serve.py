@@ -14,7 +14,7 @@ import pytest
 
 from gcwrapped import cli
 from gcwrapped.config import get_database_settings
-from gcwrapped.serve import access, commands, role, tunnel
+from gcwrapped.serve import access, commands, role, session, tunnel
 from tailscale_stub import HOST, RAN, FakeTailscale, Guard
 
 pytest_plugins = ["pytester"]
@@ -495,6 +495,17 @@ def test_the_serve_service_is_local_only_and_holds_one_password() -> None:
     ]
     assert "dashboard/serve.py" in service and "env_file" not in service
     assert '- "checkip.amazonaws.com:127.0.0.1"' in service  # D132
+
+
+def test_the_serve_service_cannot_take_the_machines_memory() -> None:
+    assert "\n    mem_limit: 1g\n" in _service("serve")
+
+
+def test_the_refusal_says_to_open_the_sent_link_again() -> None:
+    # A refresh or a late return lands here too: the token is off the address by then.
+    assert session.REFUSED == (
+        "Open this page again from the link Ryan sent you. If that does not work, message Ryan."
+    )
 
 
 def test_the_serve_service_comes_back_when_docker_restarts() -> None:

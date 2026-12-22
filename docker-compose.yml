@@ -110,6 +110,9 @@ services:
   serve:
     profiles: ["serve"]
     restart: unless-stopped
+    # Anyone who finds the host name can send files to Streamlit's upload address, which are held
+    # in memory on the machine that also runs the database.
+    mem_limit: 1g
     build:
       context: .
       dockerfile: dashboard/Dockerfile
