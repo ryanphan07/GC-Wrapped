@@ -1017,3 +1017,14 @@ Decision: README.md gets a "Results at a glance" table near the top: a few value
 Alternative: keep the Results section as a link to METRICS.md only; generate the table from METRICS.md in CI.
 Why: Ryan is applying now, and a reviewer reads the README's first screen, where no measured result appeared. Copying values with their dates keeps every number traceable to its row. A generator would need a parser for free-text METRICS cells, which is more code than the table it maintains.
 Tradeoff: two places hold the same numbers, and the table can fall behind a newer METRICS.md row until someone copies it. Short labels leave out models, hashes and commits, which stay in the linked rows.
+
+## D165 — 2026-12-21 — Planning moves to Gemini, and another model reviews each PR (supersedes D161)
+Decision:
+- Planning runs in a Gemini chat with this repo imported, or in `agy` (`docs/planner.md`). Each PR is reviewed by Gemini through `agy` on an exported copy of the PR (`docs/reviewer.md`): committed files only, no shell, no writes, no network, and no read access to `~/gcw-private`. Build sessions stay in Claude Code and follow CLAUDE.md. AGENTS.md points each role to its file. The planner no longer opens docs-only PRs.
+- Briefs carry `Model:`, `Effort:` and `Protected files allowed:` lines that the `wf` script on Ryan's laptop reads when it starts a session. `wf merge` lists protected files, red checks and rule violations and makes Ryan type "yes".
+- `.github/pr-guard.json` lists protected, risky and append-only files: the consent, ledger and redaction code, the test-isolation guard, the eval floors and the deny rules are protected. A Claude Code hook blocks edits to protected files the brief did not allow, and the pr-guard workflow checks every PR with the script and rules from main.
+- `.claude/settings.json` also denies merging PRs and pushing to main, which CLAUDE.md already forbade.
+- A build session lists decision titles and reads only the entries it needs, instead of skimming this file.
+Alternative: keep planning and review in Claude Code on a second account (D161); label-gated merges in CI; a second, hand-kept file of active decisions.
+Why: planning, reviewing and building on Claude ran into the weekly limits. A different model has different blind spots than the one that wrote the code. The exported copy keeps real data out of the reviewer's reach by construction, not by a rule it has to obey.
+Tradeoff: the planner sees a snapshot, so each brief needs a fresh import. The hook covers the edit tools only, so a shell edit is caught later, by pr-guard and at the merge. A session that misjudges a title can miss a decision; the brief names the ones that matter. One more hosted model reads the code, which is public and synthetic-only.
