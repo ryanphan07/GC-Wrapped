@@ -183,6 +183,8 @@ _PLACEHOLDER_THREAD_TEXTS = [
     "ok",
 ]
 _EMOJIS = ["❤️", "😂", "👍", "😮"]
+# The interface text of a finished call, as the dbt seed patterns recognize it (D95).
+_CALL_TEXT = "The audio call ended."
 _IDENTICAL_TEXT = "same message 👍"
 
 
@@ -294,7 +296,7 @@ def build_conversation(
                 _attachment("audio", f"syn{i:04d}_0.mp4") | _creation_timestamp(rng, ts)
             ]
         elif kind == "call":
-            msg[fmt.KEY_CONTENT] = "call ended"
+            msg[fmt.KEY_CONTENT] = _CALL_TEXT
             msg[fmt.KEY_CALL_DURATION] = rng.randint(5, 3600)
         elif kind in ("share", "sharenolink", "profileshare"):
             msg[fmt.KEY_CONTENT] = "look at this"

@@ -204,6 +204,31 @@ def test_makefile_test_target_uses_the_selection_metrics_counts() -> None:
     assert "IGNORE_WAREHOUSE = " + ignore in makefile
 
 
+def test_non_unit_count_leaves_out_every_encoder_module() -> None:
+    """The optional group must not change the count: the ignored file is the only one marked."""
+    tests = Path(__file__).resolve().parent
+    mark = "pytest.mark." + "encoder"  # split so this file does not match itself
+    marked = [p for p in tests.rglob("test_*.py") if mark in p.read_text(encoding="utf-8")]
+
+    assert [f"tests/{p.relative_to(tests).as_posix()}" for p in marked] == [metrics.ENCODER_TESTS]
+
+
+def test_pytest_counts_ignores_the_encoder_tests_in_the_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+
+    def collect(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        count = 228 if "-m" in command[3:] else 268
+        return subprocess.CompletedProcess(command, 0, stdout=f"{count} tests collected in 1s\n")
+
+    monkeypatch.setattr(subprocess, "run", collect)
+
+    assert metrics.pytest_counts() == PytestCounts(unit=228, non_unit=40)
+    assert f"--ignore={metrics.ENCODER_TESTS}" in calls[1]
+
+
 def test_unexpected_load_status_never_reaches_the_output(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

@@ -33,12 +33,16 @@ ALLOWED_DATABASES = frozenset({"gcw_dev", "gcw_real", "gcw_ci", "gcw_test"})
 DBT_PROJECT_NAME = "gcwrapped"
 DBT_DIR = Path("dbt")
 # The selection `make test` uses (a test pins the Makefile to this). The complement is derived as
-# "everything collected minus this", so nothing falls between the two numbers.
+# "everything collected minus this", so nothing falls between the two numbers: the non-unit number
+# is the integration, warehouse and bench tests.
 UNIT_PYTEST_ARGS = (
     "-m",
     "not integration and not warehouse and not bench and not encoder",
     "--ignore=tests/test_dashboard_warehouse.py",
 )
+# In neither number: without the optional `encoder` group this module is skipped at import and
+# collects nothing, so counting it would make the report depend on what is installed.
+ENCODER_TESTS = "tests/test_encoder.py"
 SUBPROCESS_TIMEOUT_SECONDS = 600
 
 STEP_DATABASE = "database"
@@ -348,9 +352,10 @@ def _collect(*args: str) -> int:
 
 
 def pytest_counts() -> PytestCounts:
-    """Tests `make test` selects, and every other test (deselected by marker or ignored)."""
+    """Tests `make test` selects, and every other test (deselected by marker or ignored), except
+    the encoder tests."""
     unit = _collect(*UNIT_PYTEST_ARGS)
-    total = _collect()
+    total = _collect(f"--ignore={ENCODER_TESTS}")
     return PytestCounts(unit=unit, non_unit=total - unit)
 
 

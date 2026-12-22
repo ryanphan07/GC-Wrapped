@@ -1,7 +1,9 @@
 """The committed synthetic labeled sets (tests/fixtures/eval/) and the label file loader (D86)."""
 
+import csv
 import hashlib
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -37,7 +39,7 @@ from synthetic.instagram import (
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "eval"
 # sha256 of the first four threads' histories (default seed) as they were before the eval thread
 # was added: one shared rng, so appending a thread must not change any earlier one.
-EARLIER_THREADS_DIGEST = "8ccc33181582b7429041542700fa661a38b2761eaa7a2e0b9c437f91bee6691f"
+EARLIER_THREADS_DIGEST = "aee945055c9f3ade816430849c5a924fa022fd0af681c8db65b23599711c19d3"
 A_ID = "a" * 64
 B_ID = "b" * 64
 STAMP = "2026-11-10T00:00:00+00:00"
@@ -100,6 +102,17 @@ def test_eval_thread_is_appended_without_changing_earlier_threads() -> None:
         json.dumps(histories[:eval_index], sort_keys=True, ensure_ascii=False).encode()
     ).hexdigest()
     assert digest == EARLIER_THREADS_DIGEST
+
+
+def test_every_generated_call_is_an_instagram_placeholder() -> None:
+    """A call notice is not user text (D95): each one must fully match a dbt seed pattern."""
+    seed = Path(__file__).resolve().parents[1] / "dbt/seeds/instagram_placeholder_patterns.csv"
+    with seed.open(encoding="utf-8", newline="") as handle:
+        patterns = [row["pattern"] for row in csv.DictReader(handle)]
+    calls = [m["content"] for h in _histories(1234) for m in h if "call_duration" in m]
+    assert calls
+    for text in calls:
+        assert any(re.fullmatch(p, text.strip(), re.IGNORECASE) for p in patterns), text
 
 
 # --- The loader -------------------------------------------------------------------------------
