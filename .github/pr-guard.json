@@ -1,0 +1,39 @@
+{
+  "append_only": [
+    "METRICS.md",
+    "docs/decisions.md",
+    "docs/resume_log.md"
+  ],
+  "settings": ".claude/settings.json",
+  "tests": {
+    "*.py": "^[[:space:]]*(async )?def test_"
+  },
+  "protected": [
+    ".claude/settings.json",
+    ".github/pr-guard.json",
+    ".github/scripts/pr_guard.py",
+    ".github/scripts/test_pr_guard.py",
+    ".github/workflows/pr-guard.yml",
+    "src/gcwrapped/consent.py",
+    "src/gcwrapped/ledger.py",
+    "src/gcwrapped/redaction.py",
+    "tests/conftest.py",
+    "tests/fixtures/eval/*_floors.json",
+    "tests/isolation_guard.py",
+    "tests/test_claude_settings.py",
+    "tests/test_isolation_guard.py"
+  ],
+  "risky": [
+    ".github/workflows/**",
+    "dbt/tests/reader_relations_are_consented.sql",
+    "docker-compose.yml",
+    "migrations/**",
+    "src/gcwrapped/consent_*.py",
+    "src/gcwrapped/landing.py",
+    "src/gcwrapped/load.py",
+    "src/gcwrapped/purge.py",
+    "src/gcwrapped/real_ingest.py",
+    "src/gcwrapped/redaction_audit.py",
+    "src/gcwrapped/serve/**"
+  ]
+}
