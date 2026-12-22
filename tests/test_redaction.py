@@ -967,3 +967,18 @@ def test_two_names_glued_by_every_alphanumeric_that_folds_to_a_break(nlp: Langua
     # "⒈" folds to "1." (starts alphanumeric), so only the parametrized test covers it
     assert "⑴" in glues and "⒈" not in glues and len(glues) > 30
     _check_glued(nlp, glues)
+
+
+def test_a_name_two_members_of_another_thread_share_is_not_numbered_as_either(
+    nlp: Language, _no_network: None
+) -> None:
+    """A number would say which of the two was meant, and tie the mention to their other ones."""
+    shared = MemberDirectory(
+        [
+            (T1, PRIYA),
+            (T2, "SENTINELNAMEI Rohan"),
+            (T2, "SENTINELNAMEJ Rohan"),
+        ]
+    )
+    result = Redactor(shared, nlp).redact_thread(T1, [(PRIYA, "ask rohan")])
+    assert result[0].text == "ask <PERSON>"
