@@ -1028,3 +1028,9 @@ Decision:
 Alternative: keep planning and review in Claude Code on a second account (D161); label-gated merges in CI; a second, hand-kept file of active decisions.
 Why: planning, reviewing and building on Claude ran into the weekly limits. A different model has different blind spots than the one that wrote the code. The exported copy keeps real data out of the reviewer's reach by construction, not by a rule it has to obey.
 Tradeoff: the planner sees a snapshot, so each brief needs a fresh import. The hook covers the edit tools only, so a shell edit is caught later, by pr-guard and at the merge. A session that misjudges a title can miss a decision; the brief names the ones that matter. One more hosted model reads the code, which is public and synthetic-only.
+
+## D166 — 2026-12-22 — Serve Activity fits a phone: member cards, and months for long chats (amends D154)
+Decision: The serve Activity page shows the leaderboard as one card per member (name, then messages and words, reply times and reactions on their own lines), in the old order, instead of a table, and moves it below both charts. When a chat's counted days span more than 90 days, the daily line chart becomes a bar chart of messages per month, months without messages as zero. The local dashboard is unchanged. Same rows, same serving views, same names.
+Alternative: keep the table with fewer or narrower columns, or three narrow tables; `st.table`, which wraps but renders cells as Markdown; weekly points.
+Why: at 390 px the table showed only the first columns of seven, with the rest behind a sideways swipe inside the table, and a chart of several years of days was solid spikes. Member names are chat data and must not be rendered as Markdown. Weekly points are still too many for a phone over several years.
+Tradeoff: the page is long for a large chat, members cannot sort or search, and a long chat loses day-level detail.

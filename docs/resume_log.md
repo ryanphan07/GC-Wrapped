@@ -13,3 +13,10 @@ Append-only; the rules are in CLAUDE.md, "Resume log".
 **How:** Python, subprocess over the `tailscale` CLI's JSON status, pytest fixtures and pytester, a shell stub on PATH, Docker Compose restart policy, Postgres.
 **Measured:** none
 **Unverified:** Ryan's real `make real-ingest`, `make reset-window` and `make go-live`; the tunnel targets against a real Tailscale; a Docker restart.
+
+## 2026-12-22 — p4-b3c-serve-browser-check
+**Built:** The member Activity page fits a phone: per-member cards instead of a cut-off table, and monthly bars for long chats.
+**How:** Python, Streamlit, pandas; headless Chromium through Playwright's Docker image at phone and desktop sizes, with request logging; AppTest integration tests.
+**Measured:** none
+**Unverified:** a real phone and Safari; the pages with real names and sizes.
+

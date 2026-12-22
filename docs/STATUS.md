@@ -1,35 +1,31 @@
 # Status
-Last session: 2026-12-01 — Phase 4 Burst 3, second fix-up on PR #67: Funnel ownership, db restart policy, serve port deny (D160)
+Last session: 2026-12-22 — P4-B3c: serve pages driven in headless Chromium on synthetic data; Activity fixed for phones (D166)
 
 ## Phase & state
-Phase 4 (D144): live on real data, no link sent (per the brief). PR #67 awaits merge and Ryan's redeploy.
-S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x]  go-live: build [x]  phone check [x]  live [x: 2026-11-30, window restarts per D158]  pages trimmed [x]  links sent [ ]  window [ ]  usage recorded [ ]
+Phase 4 (D144): live on real data, no link sent (per the brief). This PR awaits merge and Ryan's redeploy.
+S1a [x]  S1b [x: dropped, D151]  real run [x: fails (margin), D152]  record [x]  go-live: build [x]  phone check [x]  live [x: 2026-11-30, window restarts per D158]  pages trimmed [x]  browser check [x]  links sent [ ]  window [ ]  usage recorded [ ]
 
 ## Done this session
-- serve/tunnel.py, serve/commands.py: `up` and `down` act only on a Funnel that is off or points at this env's GCW_SERVE_PORT; go-live checks before anything starts; new fixed lines.
-- tests/tailscale_stub.py (new), conftest.py, test_serve*.py, test_cli_errors.py: suite-wide failing `tailscale`, its tests, and the four status cases per tunnel target.
-- docker-compose.yml: db restart: unless-stopped. .claude/settings.json and its test: deny for port 8602. CLAUDE.md, golive.md, README, D160, resume_log.md.
-- Resolved: db restart policy; the 8602 deny and never-connect rules; tunnel-down and go-dark turning off another env's Funnel.
+- dashboard/serve_views/activity.py: leaderboard as one wrapping card per member, below the charts; messages per month past 90 days; plain axis labels (D166).
+- tests/test_serve_pages_integration.py: cards, the 90/91-day switch with empty months, updated layout. docs: D166, resume_log.md.
+- Seen at 390x844 and 1280x800, light and dark (synthetic): Wrapped fits, readable. Activity fits after the fix; before, the table was cut off at 390. No link, wrong token, revoked link: the one refusal page, no error text. No sideways page scroll anywhere.
+- Also seen at 390: direct /activity fits; an unknown path shows Streamlit's "Page not found" box over Wrapped (left as is). A swipe starting on a chart scrolls the page.
+- Large made-up rows (31 long names, about 3 years) through activity.py, no network: daily chart unreadable and table cut off before; months and cards read at 390 and 1280.
+- Requests: only localhost:8501 (http and websocket), the serve origin; nothing else. Resolved: new serve pages and outbound requests unchecked.
 
 ## Deviations from brief
-- The brief said test_serve_down_and_go_dark_remove_the_container could reach the real CLI: its fixture already set PATH to an empty temp directory, so it could not. It now passes --synthetic.
-- tunnel-up's rollback: a Funnel that shows another port after `funnel --bg` is now left (it was turned off; two tests changed). A status unreadable only after `--bg` is still turned off (D156): it was off or own just before.
-- Ownership reads the public port 443 mapping only; a handler with no backend port counts as another port. `tunnel-down` skipping exits 0, so go-dark can end ok with that Funnel up.
-- Beyond the brief: CLAUDE.md's tunnel and go-dark rows mention the rule.
-- One read-only search was denied by the port deny rules (its pattern held those port numbers). README and CLAUDE.md were searched for tunnel wording instead.
+- Screenshots used a link for one synthetic member; the browser ran in the official Playwright image in the dev serve container's network namespace (its allowed hosts are localhost), its library pip-installed under /tmp.
+- `make sync`, `make synth`, `make dbt-build` ran first. The old invite file was gone from /tmp, so synthetic links were revoked and reissued. A failing stub `tailscale` was first on PATH (only `funnel status --json` calls).
 
 ## Checks (dev stack)
-- make lint pass; make test 1359 passed, 1 skipped; make test-integration 405 passed, 7 skipped.
-- make go-live SYNTHETIC=1 TUNNEL=0, with a failing stub `tailscale` first on PATH: "eligible members: 12 / active links before: 12 / links issued: 0 / active links missing from the invite file: 0 / links in the invite file: 12 / tunnel: skipped (TUNNEL=0) / serve: up / tunnel: unknown / links active: 12 / go-live: ok". The stub's only call: `funnel status --json`.
-- docker inspect of the dev db (during test-integration's stack): restart policy "unless-stopped".
-- Not run: dbt-build, test-warehouse (no model changed).
+- make lint pass; make test 1360 passed, 1 skipped; make test-integration 408 passed, 7 skipped; dbt build PASS=265 ERROR=0.
 
 ## Not verified
-- Real data: real-ingest, reset-window, go-live (PR block). No tunnel target ran against a real Tailscale; no Docker restart was tried.
-- `docker ps` listed no running container before the dev stack was started, so the real site did not appear to be up then: check with `make serve-status ENV_FILE=...`.
-- New serve pages not seen in a browser or phone; a browser's outbound requests unchecked.
+- No real phone or Safari (Chromium with iPhone and Android identities only). Real names, chat titles and sizes: open your own link after the redeploy.
+- The dev build retagged the shared image `gcw-dashboard`; running real containers keep theirs, and serve-up rebuilds.
 
 ## Open issues and questions
+- On a phone, Activity is reached only through the unlabeled » button at top left: consider saying so in the DM.
 - A chat title can be people's names (two-person or unnamed chat), shown whatever their consent: read the invite `chat` column before sending links.
 - src/gcwrapped/serve/tunnel.py:114 a tailnet-only `tailscale serve` on 443 counts as Funnel off, so tunnel-up or -down would replace or remove it; a foreground `tailscale funnel` is not read. With an unreadable status go-dark can leave a Funnel up (D160): `tailscale funnel reset`.
 - Serve: no rate limit; /_stcore/health and /_stcore/metrics public; pages can be framed; consent-prune leaves a revoked member's invite-file row until the next invite-links.

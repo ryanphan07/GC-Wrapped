@@ -36,6 +36,8 @@ from serve_support import (
 )
 from test_serve_integration import BASE, _issue
 
+pa = pytest.importorskip("pyarrow")  # comes with streamlit; no type stubs
+
 __all__ = ["served"]  # a fixture, used by name
 
 pytestmark = pytest.mark.integration
@@ -108,7 +110,23 @@ def _no_opt_out(app: AppTest) -> None:
 
 
 def _names(app: AppTest) -> list[str]:
-    return [str(name) for name in app.dataframe[0].value["member"]]
+    """Activity's leaderboard: after the chat's name, each member's card is a name and its lines."""
+    return _texts(app)[1::2]
+
+
+def _cards(app: AppTest) -> dict[str, list[str]]:
+    return {n: lines.split("\n") for n, lines in zip(_names(app), _texts(app)[2::2], strict=True)}
+
+
+def _subheaders(app: AppTest) -> list[str]:
+    return [str(e.value) for e in app.subheader]
+
+
+def _first_chart(app: AppTest) -> list[dict[str, Any]]:
+    chart = next(e for e in _elements(app.main) if e.type == "vega_lite_chart")
+    data = chart.proto.datasets[0].data.data if chart.proto.datasets else chart.proto.data.data
+    rows: list[dict[str, Any]] = pa.ipc.open_stream(data).read_all().to_pylist()
+    return rows
 
 
 def _usage(warehouse: Warehouse) -> list[tuple[object, ...]]:
@@ -141,12 +159,12 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
         "subheader",
         "vega_lite_chart",
         "subheader",
-        "dataframe",
-        "subheader",
         "vega_lite_chart",
+        "subheader",
+        *["text"] * 8,  # four members, each a name and its lines
     ]
     assert app.title[0].value == "Activity"
-    assert _texts(app) == [TITLES[T1]]
+    assert _texts(app)[0] == TITLES[T1] and not app.dataframe  # a table is cut off on a phone
     assert [(m.label, m.value) for m in app.metric][:2] == [("Messages", "14"), ("Members", "4")]
     # consent yes by name, most messages first; consent local only as Others, last
     assert _names(app) == [ANA, BO, OWNER, "Others"]
@@ -178,10 +196,52 @@ def test_a_chat_name_cannot_carry_control_characters_to_the_page(
     assert _texts(_open(tokens[ANA1]))[0] == "SENTINELCHAT\ufffd[2J\ufffd"
 
 
+def test_each_member_card_says_what_the_table_did(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    served.execute(
+        "UPDATE analytics.fct_messages SET reply_seconds = NULL "
+        "WHERE thread_id = %s AND sender_name = %s",
+        T1,
+        BO,
+    )
+    cards = _cards(_page(_open(tokens[ANA1]), ACTIVITY))
+    assert cards[ANA][:3] == [
+        "5 messages, 15 words",
+        "Median reply time: 2 minutes",
+        "90th percentile reply: 2 minutes",
+    ]
+    assert cards[ANA][3] == "Top reaction given: \U0001f602"
+    assert cards[ANA][4].startswith("Top reaction received: ")
+    assert cards[BO][:2] == ["3 messages, 9 words", "Reply time: no replies yet"]
+    assert cards[BO][3] == "Top reaction received: none"
+
+
+@pytest.mark.parametrize(("days", "unit"), [(90, "day"), (91, "month")])
+def test_a_long_chat_is_charted_by_month(
+    served: Warehouse, tokens: dict[str, str], days: int, unit: str
+) -> None:
+    # the planted messages are on 5 and 6 January; move one so the thread spans `days`
+    served.execute(
+        "UPDATE analytics.fct_messages SET sent_at_local = "
+        "timestamp '2026-01-05 09:00' + %s * interval '1 day' WHERE message_key = 'm1-0'",
+        days,
+    )
+    app = _page(_open(tokens[ANA1]), ACTIVITY)
+    assert not app.exception and _subheaders(app)[0] == f"Messages per {unit}"
+    counts = [row["messages"] for row in _first_chart(app)]
+    assert sum(counts) == 14
+    # April is the far message's month; February and March stay on the axis as zeros
+    if unit == "month":
+        assert counts == [13, 0, 0, 1]
+    else:  # one point per day that has messages
+        assert len(counts) == 3 and counts[-1] == 1
+
+
 def test_the_other_thread_is_another_link(served: Warehouse, tokens: dict[str, str]) -> None:
     app = _page(_open(tokens[CY2]), ACTIVITY)
     assert _names(app) == [CY, ANA, OWNER]
-    assert _texts(app) == [TITLES[T2]]
+    assert _texts(app)[0] == TITLES[T2]
     assert BO not in _everything(app) and TITLES[T1] not in _everything(app)
 
 
