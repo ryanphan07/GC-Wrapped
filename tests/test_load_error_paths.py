@@ -73,12 +73,6 @@ def test_a_copy_error_is_scrubbed_and_the_run_recorded(migrated_db: str) -> None
     assert _run(migrated_db) == [("failed", error.summary)]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="BUG: load._CONTEXT_COLUMN starts with a literal backspace byte (0x08) where the regex "
-    "word boundary was meant, so it never matches and a LoadError never names the field",
-)
 def test_a_copy_error_names_the_column(migrated_db: str) -> None:
     error = _assert_fails_without_content(migrated_db, _message(media_count=10**12))
 

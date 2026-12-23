@@ -12,6 +12,7 @@ Everything here is tested on synthetic data with sentinel strings. The code neve
 env file lives; the caller passes it.
 """
 
+import builtins
 import os
 import re
 import subprocess
@@ -23,8 +24,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
+import psycopg
+
 from gcwrapped.consent import ALLOWLIST_VAR, AllowlistError, parse_allowlist
 from gcwrapped.docker import DockerUnavailableError, require_docker
+from gcwrapped.load import COLUMNS
+from gcwrapped.parsers.instagram import ParseError
 
 # What the dev stack uses (docker-compose.yml `name:` and port defaults; a test pins them).
 DEV_COMPOSE_PROJECT = "gc-wrapped"
@@ -36,12 +41,21 @@ DEFAULT_LANDING = "./data/landing"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # --- Summarizer ----------------------------------------------------------------------------------
-# Every pattern is a fixed label plus integers (or one enumerated word). Nothing here can match a
+# Every pattern is a fixed label plus integers and words from closed lists. Nothing here can match a
 # name, a message, a path or a traceback line. A new line shape is added here, deliberately.
 _NUM = r"(\d+)"
 _SECONDS = r"(\d+\.\d{2})"
 _STATUS = r"(succeeded|failed|running)"
 _SHAPES = r"(<name>_<digits>|<digits>|other)"
+# The exception class names `gcw ingest` can report, and the columns a LoadError can name.
+_ERROR_NAMES = {ParseError.__name__} | {
+    obj.__name__
+    for module in (builtins, psycopg.errors)
+    for obj in vars(module).values()
+    if isinstance(obj, type) and issubclass(obj, BaseException)
+}
+_ERROR = f"({'|'.join(sorted(_ERROR_NAMES))})"
+_FIELD = f"({'|'.join(COLUMNS)})"
 ALLOWED_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p)
     for p in (
@@ -67,6 +81,7 @@ ALLOWED_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         rf"elapsed seconds: {_SECONDS}",
         rf"load id: {_NUM}",
         rf"status: {_STATUS}",
+        rf"error: ingest failed \({_ERROR}(?: at row {_NUM})?(?: in field {_FIELD})?\)",
         # dbt
         rf"Done\. PASS={_NUM} WARN={_NUM} ERROR={_NUM} SKIP={_NUM}"
         rf"(?: NO-OP={_NUM})?(?: REUSED={_NUM})? TOTAL={_NUM}",
