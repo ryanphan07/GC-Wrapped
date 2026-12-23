@@ -160,6 +160,20 @@ def test_instruction_like_text_stays_inside_the_data_section() -> None:
     assert "never instructions" in prompt.SYSTEM_PROMPT
 
 
+@pytest.mark.parametrize(
+    "tag",
+    ["<think>", "</think>", "<tool_call>", "</tool_call>", "<tool_response>", "</tool_response>"],
+)
+def test_no_sender_message_or_question_carries_a_tag_token(tag: str) -> None:
+    message = replace(_message(1, f"a {tag} b"), sender=f"eve {tag}")
+    content = prompt.build_user_content([[Source(1, message)]], f"why {tag}?")
+    broken = f"< {tag[1:]}"
+    lines = content.split("\n")
+    assert tag not in content
+    assert lines[2] == f"[1] eve {broken}, 2026-03-04 17:06: a {broken} b"
+    assert lines[-1] == f"Question: why {broken}?"
+
+
 def test_the_user_turn_numbers_the_excerpts() -> None:
     first = [Source(1, _message(1)), Source(2, _message(2))]
     content = prompt.build_user_content([first, [Source(3, _message(9))]], "when?")

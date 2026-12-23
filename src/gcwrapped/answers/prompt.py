@@ -5,8 +5,8 @@ its own version.
 
 Chat text is data, never instructions. Three things hold that up: every message is one line that
 starts with its number, so no message can forge a data marker or another message; the chat
-template's `<|` is broken up, so no message can open a new chat turn; and the grammar built from
-the schema limits what the model can output, whatever it reads.
+template's control tokens are broken up, so no message can open a new chat turn; and the grammar
+built from the schema limits what the model can output, whatever it reads.
 """
 
 import hashlib
@@ -16,6 +16,7 @@ from typing import Any
 
 from gcwrapped.answers.excerpts import EXCERPT_RULE, TOP_K, Source
 from gcwrapped.retrieval.window import MAX_WINDOW_CHARS
+from gcwrapped.tagging.prompt import break_control_tokens
 
 MAX_CITATIONS = 5
 MAX_ANSWER_CHARS = 600
@@ -101,9 +102,9 @@ def response_schema(source_count: int) -> dict[str, Any]:
 
 
 def _one_line(text: str) -> str:
-    """Line breaks and runs of space become one space; `<|` (the chat template's token opener,
-    which the server would otherwise read as a real turn boundary) is broken up."""
-    return " ".join(text.split()).replace("<|", "< |")
+    """Line breaks and runs of space become one space; control tokens (which the server would
+    otherwise read as real ones, a turn boundary among them) are broken up."""
+    return break_control_tokens(" ".join(text.split()))
 
 
 def source_line(source: Source) -> str:

@@ -1,9 +1,10 @@
 """The tagging prompt (D89): one fixed system prompt plus the same input the labeler saw (D85, D87).
 
 The input is the message and up to TAG_CONTEXT_MESSAGES previous local-eligible messages of the
-thread, raw text, oldest first. No sender names, no thread IDs and no timestamps are passed: the
-labeler never saw them either. Redaction applies only to external calls (D70), and this prompt only
-ever goes to a localhost server.
+thread, oldest first, raw text except that the model's control tokens are broken up
+(`break_control_tokens`), so chat text cannot open a chat turn. No sender names, no thread IDs and
+no timestamps are passed: the labeler never saw them either. Redaction applies only to external
+calls (D70), and this prompt only ever goes to a localhost server.
 
 The system prompt is identical for every request so the server's prompt cache reuses its prefix.
 `prompt_version` is a hash of everything that shapes the request (system prompt, user template,
@@ -13,6 +14,7 @@ tags distinguishable (D89).
 
 import hashlib
 import json
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -62,15 +64,25 @@ RESPONSE_SCHEMA: dict[str, Any] = {
 }
 
 
+# The `<` of `<|` (how most of the chat template's tokens open) and of the Qwen tags without it.
+_CONTROL_TOKEN_OPENER = re.compile(r"<(?=\||/?(?:think|tool_call|tool_response)>)")
+
+
+def break_control_tokens(text: str) -> str:
+    """A space after the `<` of each control token form, so the server reads it as plain text.
+    Nothing else changes, so a text without one gives the same prompt as before."""
+    return _CONTROL_TOKEN_OPENER.sub("< ", text)
+
+
 def build_user_content(context: Sequence[str], text: str) -> str:
     """The user turn: context lines (if any), then the message, in fixed sections."""
     parts: list[str] = []
     if context:
         parts.append(USER_CONTEXT_HEADER)
-        parts.extend(f"- {line}" for line in context)
+        parts.extend(f"- {break_control_tokens(line)}" for line in context)
         parts.append("")
     parts.append(USER_MESSAGE_HEADER)
-    parts.append(text)
+    parts.append(break_control_tokens(text))
     return "\n".join(parts)
 
 
