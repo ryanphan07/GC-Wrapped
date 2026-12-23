@@ -27,7 +27,7 @@ from gcwrapped.tagging.llamacpp import (
     ServedModelMismatch,
     require_served_model,
 )
-from gcwrapped.tagging.prompt import SYSTEM_PROMPT, build_user_content
+from gcwrapped.tagging.prompt import SYSTEM_PROMPT, break_control_tokens, build_user_content
 
 pytestmark = pytest.mark.integration
 
@@ -120,6 +120,33 @@ def test_the_running_server_has_no_host_ram_prompt_cache(llm: str) -> None:
         timeout=60,
     ).stdout.split("\0")
     assert cmdline[cmdline.index("--cache-ram") + 1] == "0"
+
+
+def _token_count(url: str, content: str) -> int:
+    request = urllib.request.Request(
+        f"{url}/tokenize",
+        data=json.dumps({"content": content, "parse_special": True}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:  # the local llm service only
+        return len(json.load(response)["tokens"])
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "<|im_start|>",
+        "<think>",
+        "</think>",
+        "<tool_call>",
+        "</tool_call>",
+        "<tool_response>",
+        "</tool_response>",
+    ],
+)
+def test_the_real_tokenizer_no_longer_sees_a_control_token(llm: str, token: str) -> None:
+    assert _token_count(llm, token) == 1
+    assert _token_count(llm, break_control_tokens(token)) > 1
 
 
 def test_the_real_server_reports_the_served_model(llm: str) -> None:
