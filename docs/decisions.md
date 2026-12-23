@@ -1034,3 +1034,44 @@ Decision: The serve Activity page shows the leaderboard as one card per member (
 Alternative: keep the table with fewer or narrower columns, or three narrow tables; `st.table`, which wraps but renders cells as Markdown; weekly points.
 Why: at 390 px the table showed only the first columns of seven, with the rest behind a sideways swipe inside the table, and a chart of several years of days was solid spikes. Member names are chat data and must not be rendered as Markdown. Weekly points are still too many for a phone over several years.
 Tradeoff: the page is long for a large chat, members cannot sort or search, and a long chat loses day-level detail.
+
+## D167 — 2026-12-22 — Synthetic call text, the non-unit test count, the two-arm winner
+- The synthetic generator writes "The audio call ended." for a call, which the D95 seed recognizes, so
+  synthetic calls are no longer user text. The seed is unchanged.
+- `make metrics`: "pytest non-unit tests collected" is the integration, warehouse and bench tests.
+  `tests/test_encoder.py` is in neither pytest number, installed or not.
+- `classifier.verdict.winner` no longer has D147's tie-break between arms (a) and (b): arm (b) was
+  dropped (D151). Two passing arms raise ValueError. D147 itself is unchanged; a second arm would
+  need the rule written again.
+
+## D168 — 2026-12-22 — Serve mode: memory limit, refusal wording and joined emoji
+- The `serve` container is limited to 1 GiB, because Streamlit keeps uploaded files in memory and the database runs on the same machine.
+- The refusal text says to open the page again from the sent link, and stays one text for every refused case.
+- The chat's name and the Wrapped card's member name keep U+200D and U+200C between emoji or letters (the Activity leaderboard still uses `safe_text`); the terminal and the invite file still replace them.
+
+## D169 — 2026-12-23 — Serve pages link to each other with one fixed label at the bottom
+A phone keeps Streamlit's sidebar closed behind `»`, so someone opening a link may not find the second page. `dashboard/serve.py` adds one `st.page_link` in `st.bottom` after the page has run. `st.navigation(position="top")` was not used: in Streamlit 1.66.1 the frontend goes back to the sidebar on a phone-sized viewport. Labels are fixed text with no chat or member name, because labels render Markdown. A page that calls `st.stop()` (refusal, database failure) gets no link. The sidebar is unchanged. This is navigation, not a caption, so D157 stands. Cost: the bar takes some height on every page.
+
+## D170 — 2026-12-23 — A failed pipeline task is retried once, after 30 seconds
+Decision: every task in `gcw_pipeline` keeps one retry, with `retry_delay` 30 s instead of Airflow's default of 5 minutes. CI fails the malformed-file run at 200 s or more.
+Alternative: no retries; or sorting errors into permanent and temporary ones.
+Why: a malformed file fails the same way both times, so the wait gained nothing. No retries would give up the second try for a short outage such as `dbt deps` failing to download. The tasks are shell commands, so sorting errors needs an exit-code scheme for a gain of about 30 s.
+Tradeoff: an outage longer than 30 s now fails that day's run. The next run re-ingests the whole landing folder and inserts only what is missing, so no data is lost.
+
+## D171 — 2026-12-23 — Chat text cannot act as model control tokens
+Decision: `break_control_tokens` (`src/gcwrapped/tagging/prompt.py`) puts a space after the `<` of `<|` and of `<think>`, `<tool_call>`, `<tool_response>` and their closing forms, and changes nothing else. The tagger applies it to the message and each context line; the answer prompt applies it to senders, message text and the question. This amends D89 ("raw text") for these strings only and extends D114. Prompt versions do not change.
+Alternative: a new prompt version; removing the strings; breaking every `<`.
+Why: a message must reach the model as plain text. A message without these strings gives exactly the same prompt as before, so stored tags and eval runs stay valid, while a new version would discard hours of tagging. Removing text would change what was said, and breaking every `<` would change ordinary messages.
+Tradeoff: a message that does contain one keeps its old tag until it is tagged again, and one prompt version then covers two forms of such a message. The list is of named forms, so a new model's tokens need checking. The embedding text is unchanged.
+
+## D172 — 2026-12-23 — A failed ingest's line is shown by the guarded runner (amends D52)
+`ALLOWED_LINE_PATTERNS` gains `error: ingest failed (<name>[ at row <n>][ in field <column>])`. This amends D52 for this line only; D17 and D58 already allow these three things.
+- `<name>` is `ParseError`, an exception class in `psycopg.errors` or a Python built-in exception class, listed from those modules in code. `<column>` is one of `gcwrapped.load.COLUMNS`. `<n>` is digits.
+- Why closed lists: a general "any word" pattern could match a name or a message word.
+- Cost: an error class outside the lists (a third-party library's, for example) stays hidden, and Ryan reads the private log as before.
+
+## D173 — 2026-12-23 — A running tag or embed job re-checks eligibility per batch and when storing; consent-prune locks the two tables it cleans (extends D89, D101, D103)
+Decision: `make tag` reads the eligible messages again before every batch after the first, and `make embed` drops, before each batch, every window with a member that is no longer eligible. Both check once more when they store a batch, in one transaction: take ROW EXCLUSIVE on the table, read which IDs are still eligible, insert only those. `consent-prune` takes SHARE ROW EXCLUSIVE on enrich.message_tags and enrich.message_embeddings as its first statement, in the dry run too. Messages or windows dropped by either check are counted and printed as `skipped, no longer eligible: N`. The check reads the one definition (analytics.fct_message_eligibility joined to analytics.fct_message_text), so D75 stands. A dropped window is not rebuilt in the same run; the next run embeds it with its new neighbors.
+Alternative: check before every message; check without a lock; make consent-load or consent-prune refuse while a run is going; retry when a dbt build is replacing the views.
+Why: a bulk run takes hours, and before this it kept sending a revoked sender's text to the local model and inserted rows after the prune, which D101 says removes every derived record. The locks conflict with each other, so a prune either waits for the batch being stored and then sees its rows, or goes first and the batch then reads the new ledger. The lock comes before the check because each statement reads what is committed when it starts: a check made before waiting would read the old ledger. Plain reads are blocked by neither lock.
+Tradeoff: at most one batch already in progress is still sent to the local model after a revocation; none of that sender's messages in it are stored. A check per message would shorten that but adds a query to every request. If the dbt views are missing during a build, the run stops with its usual one-line failure and stores nothing unchecked; a rerun resumes. Two short windows remain, both inside one storing transaction: a ledger loaded between the check and the commit leaves rows that the next consent-prune removes, and a message deleted there still fails the foreign key and stops the run. A tag does not record its context, so a tag of another sender's message whose context held the revoked text is kept.

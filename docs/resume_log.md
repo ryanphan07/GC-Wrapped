@@ -20,3 +20,38 @@ Append-only; the rules are in CLAUDE.md, "Resume log".
 **Measured:** none
 **Unverified:** a real phone and Safari; the pages with real names and sizes.
 
+## 2026-12-22 — qt-test-gaps
+**Built:** Tests for behavior that could break unnoticed (multi-file dedup, CLI delete flags, Funnel, invite and label file failures, load errors); they found one bug in the loader's error reporting, marked as a strict xfail.
+**How:** Python, pytest, coverage.py branch coverage, hand-made mutation testing in a scratch copy, Postgres triggers to force server errors, Streamlit AppTest, a shell stub for the `tailscale` CLI.
+**Measured:** METRICS.md rows of 2026-12-22: branch coverage before and after, deliberate mistakes caught.
+**Unverified:** none
+
+## 2026-12-23 — p4-b3e-page-links
+**Built:** Each serve-mode page shows a labeled link to the other, visible on a phone without opening the sidebar.
+**How:** Python, Streamlit (`st.navigation`, `st.bottom`, `st.page_link`), pytest with Streamlit AppTest, headless Chromium through Playwright.
+**Measured:** none
+**Unverified:** A real phone; the redeploy on real data.
+
+## 2026-12-23 — qt-fast-ingest-failure
+**Built:** A pipeline run over a malformed export file reports its failure sooner; CI fails if that run takes too long.
+**How:** Apache Airflow task `retry_delay`, pytest DAG tests inside the Airflow image, a `$SECONDS` timing check in GitHub Actions.
+**Measured:** METRICS.md 2026-12-23, time for a failed pipeline run to report (SYNTHETIC, before and after).
+**Unverified:** none
+
+## 2026-12-23 — qt-prompt-control-tokens
+**Built:** Chat text containing the listed model control tokens now reaches the tagging and answer prompts as plain text.
+**How:** Python regular expression shared by both prompt builders; checked against the llama.cpp server's `/tokenize` endpoint.
+**Measured:** none
+**Unverified:** tokenizer check covers the default model only.
+
+## 2026-12-23 — qt-ingest-error-detail
+**Built:** A failed load names the error type, row number and column, and the guarded real-data runner now shows that line.
+**How:** Python regex built from closed lists (psycopg and built-in exception classes, load columns); pytest, including a control-character check over tracked source files.
+**Measured:** none
+**Unverified:** The line in a real-data run.
+
+## 2026-12-23 — qt-consent-mid-run
+**Built:** Revoking consent now also stops a tagging or embedding run already in progress: nothing more of that sender is stored, and consent-prune leaves nothing behind.
+**How:** Python, psycopg 3, Postgres table locks (ROW EXCLUSIVE against SHARE ROW EXCLUSIVE) with an eligibility check inside the storing transaction; pytest integration tests that change the ledger from a second connection during a model call and watch pg_locks and pg_stat_activity.
+**Measured:** none
+**Unverified:** none

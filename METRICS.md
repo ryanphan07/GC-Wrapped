@@ -35,10 +35,16 @@ Every value must be an exact number with its source (`raw.load_runs`, dbt output
 | Real pipeline rerun on the pilot eval day (idempotent): rows parsed 10796, inserted 0; dbt build PASS=239 WARN=0 ERROR=0; pipeline seconds 189.11 | 2026-11-27 | make real-ingest ENV_FILE=<real env>, run by Ryan in his own terminal on main, aggregates only | c5df684 |
 | pytest tests collected | 1207 unit + 350 non-unit | 2026-11-28 | make metrics (default .env, gcw_dev), run by Ryan | 634b0b5 |
 | pytest tests collected | 1262 unit + 368 non-unit | 2026-11-29 | make metrics (default .env, gcw_dev), run by Claude Code, optional encoder group not installed | 8c147e2 (PR #64) |
+| Branch coverage of src/gcwrapped, unit and integration suites, before the qt-test-gaps tests (synthetic data) | 94% total; lines missed 404 of 8027; branches missed 154 of 1582; 1765 passed, 7 skipped, 1 deselected | 2026-12-22 | coverage 7.17.0 with branch and subprocess measurement over pytest -m "not warehouse and not bench and not encoder", dev stack, run by Claude Code | c9484fc |
+| Branch coverage of src/gcwrapped after the qt-test-gaps tests (synthetic data) | 95% total; lines missed 347 of 8027; branches missed 119 of 1582 | 2026-12-22 | the row above's data plus coverage of the new test files and tests/test_redaction.py, appended (no source file changed), run by Claude Code | 9ebb56c (PR #72) |
+| Deliberate mistakes in 12 functions (parsing, dedup keys, consent, ranking, verdict rules, serve access) caught by a failing test | before 10 of 12; after 12 of 12 | 2026-12-22 | one mistake at a time in a scratch copy; a survivor was rerun against the whole unit and integration suite; after: the two survivors rerun with the new tests, run by Claude Code | 9ebb56c (PR #72) |
+| SYNTHETIC: time for a failed pipeline run to report (CI step "third run, an allowlisted thread with a malformed message file"), before and after `retry_delay` went from Airflow 3.3.2's default 300 s to 30 s; synthetic sentinel landing, GitHub-hosted ubuntu-latest runner, one run each | before: 327 s (step times; `pipeline seconds: 326.75`; run 51123809460, ebe0136); after: 63 s (`third run seconds: 63`; `pipeline seconds: 61.73`; run 51349090386, a194b1c) | 2026-12-23 | CI job `real-ingest-synthetic`, pull_request runs: step timestamps (before), `$SECONDS` around the command (after) | ebe0136 (PR #67) (before); a194b1c (PR #77) (after) |
 
 raw.load_runs durations from 2026-11-05 runs (0.00 / 0.01 s) were wrong (bug fixed later); not recorded.
 
 Commit citations (D73): merges are squashes, so a PR-branch commit is cited as "<sha> (PR #n)" and rows measured on main cite the main SHA. Existing rows are not edited; 251e9f9 above is a PR #24 branch commit and 13b5d31 is a PR #29 branch commit.
+
+Note on the introduction above (2026-12-23): some rows were run by Claude Code; where a row's "how measured" cell names who ran it, that is who ran it. The 2026-11-04 parser benchmark has no recorded commit. The "about 6200" in the 2026-11-29 classifier (b) row is a computed, rounded ratio.
 
 ## dbt
 
