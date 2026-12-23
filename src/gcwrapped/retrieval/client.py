@@ -24,6 +24,10 @@ class EmbedFailure(Exception):
     """The server answered, but not with one valid vector per input."""
 
 
+class EmbedTimeout(EmbedFailure):
+    """No response within the timeout."""
+
+
 class Embedder(Protocol):
     model_id: str
 
@@ -81,7 +85,7 @@ class LlamaCppEmbedder:
         except urllib.error.HTTPError:
             raise EmbedFailure from None  # an input too long for the batch, or a server error
         except TimeoutError:
-            raise EmbedFailure from None
+            raise EmbedTimeout from None
         except (urllib.error.URLError, ConnectionError, OSError):
             raise ProviderUnavailable from None  # nothing is listening: stop the run
         except ValueError:
