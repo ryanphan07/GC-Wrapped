@@ -100,6 +100,9 @@ FROM analytics.fct_message_eligibility AS e
 JOIN analytics.fct_message_text AS x USING (message_key)
 WHERE e.local_ok AND x.has_user_text
 """
+# Conflicts with the lock `make tag` and `make embed` hold while they check consent and store a
+# batch, not with plain reads. So a prune waits for a batch being stored and then sees its rows.
+LOCK_SQL = "LOCK TABLE enrich.message_tags, enrich.message_embeddings IN SHARE ROW EXCLUSIVE MODE"
 _PREDICTIONS_FILE = re.compile(r"(?P<model>[A-Za-z0-9._-]+)__(?P<version>[0-9a-f]{12})\.csv")
 _ANSWERS_FILE = re.compile(r"(?P<model>[A-Za-z0-9._-]+)__(?P<version>[0-9a-f]{12})\.json")
 _GRADES_FILE = re.compile(r"(?P<model>[A-Za-z0-9._-]+)__(?P<version>[0-9a-f]{12})\.csv")
@@ -317,6 +320,7 @@ def prune(url: str, label_dir: Path, *, apply: bool) -> PruneResult:
     """
     migrate(url)  # an unmigrated database has no enrich schema (purge-unlisted does the same)
     with psycopg.connect(url) as conn:
+        conn.execute(LOCK_SQL)  # first, so every read below sees the batches it waited for
         eligible = eligible_ids(conn)
         tagged = {
             str(k) for (k,) in conn.execute("SELECT DISTINCT message_key FROM enrich.message_tags")

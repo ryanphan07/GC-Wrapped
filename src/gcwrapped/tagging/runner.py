@@ -1,23 +1,30 @@
 """The tagging run (D89): prune, skip what is already tagged, tag the rest, commit in batches.
 
-Safe to stop and rerun: rows are committed every BATCH_SIZE tagged messages and on the way out of
+Safe to stop and rerun: rows are committed every BATCH_SIZE attempted messages and on the way out of
 any error or Ctrl-C, and a rerun skips every message that already has a row for this model and
 prompt version. A message the model could not tag (a failure) gets no row, so a rerun retries it.
 
 Pruning runs first: a tag whose message is no longer local_ok (consent revoked, D88) or no longer
 user text (a placeholder pattern now matches it, D95) is deleted for every model and prompt
 version, so revoking consent removes derived data, not just hides it.
+
+A consent change also stops a run that is already going. The eligible messages are read again
+before every batch, so a revoked sender's text is sent neither as a message nor as context, and
+eligibility is checked once more in the transaction that stores a batch. At most the batch in
+progress still reaches the local model after a revocation, and none of that sender's messages in
+it are stored. The lock is taken before that check, so `consent-prune`, which takes a conflicting
+one, either waits for the batch and sees its rows or runs before a check that sees the new ledger.
 """
 
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import psycopg
 
-from gcwrapped.labeling.source import EligibleIndex, Message, load_eligible
+from gcwrapped.labeling.source import EligibleIndex, Message, eligible_among, load_eligible
 from gcwrapped.tagging.prompt import PROMPT_VERSION, messages_for
 from gcwrapped.tagging.provider import Tag, TagFailure, TagProvider
 from gcwrapped.tagging.scoring import nearest_rank
@@ -35,6 +42,7 @@ WHERE NOT EXISTS (
 TAGGED_SQL = (
     "SELECT message_key FROM enrich.message_tags WHERE model_id = %s AND prompt_version = %s"
 )
+LOCK_SQL = "LOCK TABLE enrich.message_tags IN ROW EXCLUSIVE MODE"
 INSERT_SQL = (
     "INSERT INTO enrich.message_tags "
     "(message_key, topic, sentiment, model_id, prompt_version, run_id) "
@@ -66,6 +74,7 @@ class RunResult:
     timings: Timings = field(default_factory=Timings)
     topics: Counter[str] = field(default_factory=Counter)
     sentiments: Counter[str] = field(default_factory=Counter)
+    consent_changed: int = 0  # dropped by a re-check: no longer eligible, or deleted
 
     def count(self, tag: Tag) -> None:
         self.tagged += 1
@@ -112,37 +121,45 @@ def run_tagging(
         todo = [mid for mid in wanted if mid not in done]
         if limit is not None:
             todo = todo[: max(limit, 0)]
-        pending: list[Sequence[str]] = []
+        pending: list[tuple[str, Tag]] = []
 
         def flush() -> None:
-            if pending:
-                with conn.transaction():
-                    conn.cursor().executemany(INSERT_SQL, pending)
-                pending.clear()
+            if not pending:
+                return
+            with conn.transaction():
+                conn.execute(LOCK_SQL)  # first: the check below must see what is committed by now
+                eligible = eligible_among(conn, [message_id for message_id, _ in pending])
+                kept = [(message_id, tag) for message_id, tag in pending if message_id in eligible]
+                conn.cursor().executemany(
+                    INSERT_SQL,
+                    [
+                        (mid, tag.topic, tag.sentiment, provider.model_id, prompt_version, run_id)
+                        for mid, tag in kept
+                    ],
+                )
+            for _, tag in kept:
+                result.count(tag)
+            result.consent_changed += len(pending) - len(kept)
+            pending.clear()
 
         try:
-            for message_id in todo:
-                began = clock()
-                try:
-                    tag = tag_message(provider, index, index.get(message_id))
-                except TagFailure:
-                    result.failures += 1
-                else:
-                    result.count(tag)
-                    pending.append(
-                        (
-                            message_id,
-                            tag.topic,
-                            tag.sentiment,
-                            provider.model_id,
-                            prompt_version,
-                            run_id,
-                        )
-                    )
-                finally:
-                    result.timings.seconds.append(clock() - began)
-                if len(pending) >= batch_size:
-                    flush()
+            for start in range(0, len(todo), batch_size):
+                if start:
+                    index = load_eligible(url)  # consent may have changed during the last batch
+                for message_id in todo[start : start + batch_size]:
+                    if message_id not in index:
+                        result.consent_changed += 1
+                        continue
+                    began = clock()
+                    try:
+                        tag = tag_message(provider, index, index.get(message_id))
+                    except TagFailure:
+                        result.failures += 1
+                    else:
+                        pending.append((message_id, tag))
+                    finally:
+                        result.timings.seconds.append(clock() - began)
+                flush()
         finally:
             flush()  # also on ProviderUnavailable and Ctrl-C: what is tagged stays tagged
     result.seconds = clock() - started

@@ -7,6 +7,11 @@ rerun with nothing changed embeds nothing, and a stopped run resumes where it wa
 
 This job deletes no row. A row whose centre or window includes an ineligible message is never
 searched (see `search`) and is removed by `make consent-prune` (D105).
+
+A consent change also stops a run that is already going: a window with any member that is no longer
+eligible is dropped before its batch is sent, and again in the transaction that stores the batch,
+under a lock that conflicts with `consent-prune`'s (see `tagging.runner`). A dropped window is not
+rebuilt here; the next run embeds it with its new neighbours.
 """
 
 import time
@@ -15,6 +20,7 @@ from dataclasses import dataclass
 
 import psycopg
 
+from gcwrapped.labeling.source import eligible_among
 from gcwrapped.retrieval.client import Embedder, EmbedFailure
 from gcwrapped.retrieval.window import Window, embed_version, load_windows
 
@@ -24,6 +30,7 @@ CURRENT_SQL = (
     "SELECT message_key, window_message_keys FROM enrich.message_embeddings "
     "WHERE embed_version = %s AND model_id = %s"
 )
+LOCK_SQL = "LOCK TABLE enrich.message_embeddings IN ROW EXCLUSIVE MODE"
 UPSERT_SQL = """
 INSERT INTO enrich.message_embeddings
     (message_key, window_message_keys, embed_version, model_id, embedding, window_tsv)
@@ -47,6 +54,7 @@ class EmbedResult:
     already_current: int = 0
     failures: int = 0
     seconds: float = 0.0
+    consent_changed: int = 0  # windows dropped by a re-check: a member is no longer eligible
 
     @property
     def messages_per_second(self) -> float:
@@ -57,6 +65,12 @@ class EmbedResult:
 def vector_literal(vector: Sequence[float]) -> str:
     """pgvector's text input form."""
     return "[" + ",".join(repr(float(x)) for x in vector) + "]"
+
+
+def _still_eligible(conn: psycopg.Connection, windows: Sequence[Window]) -> list[Window]:
+    """The windows whose every member is eligible now: each member's text shapes the vector."""
+    eligible = eligible_among(conn, {m for w in windows for m in w.member_ids})
+    return [w for w in windows if eligible.issuperset(w.member_ids)]
 
 
 def _embed_batch(embedder: Embedder, batch: Sequence[Window]) -> list[tuple[Window, list[float]]]:
@@ -96,10 +110,18 @@ def run_embed(
         todo = [w for w in windows if current.get(w.message_id) != w.member_ids]
         result.already_current = len(windows) - len(todo)
         for start in range(0, len(todo), batch_size):
-            batch = todo[start : start + batch_size]
+            planned = todo[start : start + batch_size]
+            with conn.transaction():  # its own, so none is open while the model works
+                batch = _still_eligible(conn, planned)
+            result.consent_changed += len(planned) - len(batch)
+            if not batch:
+                continue
             done = _embed_batch(embedder, batch)
+            result.failures += len(batch) - len(done)
             if done:
                 with conn.transaction():
+                    conn.execute(LOCK_SQL)  # first: the check must see what is committed by now
+                    kept = set(_still_eligible(conn, [w for w, _ in done]))
                     conn.cursor().executemany(
                         UPSERT_SQL,
                         [
@@ -112,9 +134,10 @@ def run_embed(
                                 w.text,
                             )
                             for w, vector in done
+                            if w in kept
                         ],
                     )
-            result.embedded += len(done)
-            result.failures += len(batch) - len(done)
+                result.embedded += len(kept)
+                result.consent_changed += len(done) - len(kept)
     result.seconds = clock() - started
     return result
