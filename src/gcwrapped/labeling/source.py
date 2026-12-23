@@ -25,6 +25,14 @@ JOIN analytics.fct_message_text AS t USING (message_key)
 WHERE e.local_ok AND t.has_user_text
 ORDER BY m.thread_id, m.sent_at, m.message_key
 """
+# The same rule as ELIGIBLE_SQL, for given IDs only.
+ELIGIBLE_AMONG_SQL = """
+SELECT m.message_key
+FROM raw.messages AS m
+JOIN analytics.fct_message_eligibility AS e USING (message_key)
+JOIN analytics.fct_message_text AS t USING (message_key)
+WHERE e.local_ok AND t.has_user_text AND m.message_key = ANY(%s)
+"""
 
 
 @dataclass(frozen=True)
@@ -74,3 +82,10 @@ def load_eligible(url: str) -> EligibleIndex:
     with psycopg.connect(url) as conn:
         rows = conn.execute(ELIGIBLE_SQL).fetchall()
     return EligibleIndex(Message(str(key), str(thread), str(text)) for thread, key, text in rows)
+
+
+def eligible_among(conn: psycopg.Connection, message_ids: Iterable[str]) -> frozenset[str]:
+    """Which of the given messages are eligible now. IDs only, no text. Long runs ask this again
+    before they send or store, so a consent change stops them too."""
+    rows = conn.execute(ELIGIBLE_AMONG_SQL, (list(message_ids),))
+    return frozenset(str(key) for (key,) in rows)

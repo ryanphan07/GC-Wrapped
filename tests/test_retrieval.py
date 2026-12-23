@@ -573,7 +573,7 @@ def _eval_lines() -> list[str]:
 
 
 def test_the_embed_lines_are_the_fixed_ones() -> None:
-    result = EmbedResult(EMBED_ID, VERSION, 10, 6, 3, 1, 2.0)
+    result = EmbedResult(EMBED_ID, VERSION, 10, 6, 3, 1, 2.0, consent_changed=2)
     assert report.render_embed("gcw_dev", result) == [
         "target database: gcw_dev",
         f"model id: {EMBED_ID}",
@@ -582,6 +582,7 @@ def test_the_embed_lines_are_the_fixed_ones() -> None:
         "embedded this run: 6",
         "already current: 3",
         "failures: 1",
+        "skipped, no longer eligible: 2",
         "seconds: 2.00",
         "messages per second: 3.50",
         "embed: ok",
