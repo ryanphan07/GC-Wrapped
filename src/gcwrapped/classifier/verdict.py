@@ -58,12 +58,9 @@ def judge(
     )
 
 
-def winner(verdicts: Mapping[str, ArmVerdict], b_minus_a_lower: float | None = None) -> str:
-    """The winning arm's name ("a" or "b") or "none". With both passing, (a) wins unless the
-    paired interval of (b) minus (a) lies entirely above 0."""
-    passing = sorted(arm for arm, verdict in verdicts.items() if verdict.passes)
-    if passing == ["a", "b"]:
-        if b_minus_a_lower is None:
-            raise ValueError("two passing arms need the interval of b minus a")
-        return "b" if round(b_minus_a_lower, _FLOAT_NOISE_PLACES) > 0 else "a"
-    return passing[0] if passing else NO_WINNER
+def winner(verdicts: Mapping[str, ArmVerdict]) -> str:
+    """The passing arm's name, or "none". Two passing arms raise ValueError: D147's tie-break
+    between them went with arm (b) (D151)."""
+    passing = [arm for arm, verdict in verdicts.items() if verdict.passes] or [NO_WINNER]
+    (only,) = passing
+    return only

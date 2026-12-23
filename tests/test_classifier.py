@@ -246,17 +246,13 @@ def test_the_arm_verdict(result: verdict.ArmVerdict, text: str) -> None:
 
 
 def test_the_winner_between_arms() -> None:
-    passes, better, fails = _judge(), _judge(difference_lower=0.1), _judge(p50=1.0)
+    passes, fails = _judge(), _judge(p50=1.0)
     assert verdict.winner({"a": passes}) == "a"
     assert verdict.winner({"a": fails}) == "none"
     assert verdict.winner({"a": fails, "b": passes}) == "b"
     assert verdict.winner({"a": passes, "b": fails}) == "a"
     assert verdict.winner({"a": fails, "b": fails}) == "none"
-    # Both pass: (a) unless (b) minus (a) lies entirely above 0, whatever each arm's own verdict.
-    assert verdict.winner({"a": passes, "b": better}, b_minus_a_lower=0.0) == "a"
-    assert verdict.winner({"a": better, "b": passes}, b_minus_a_lower=-0.1) == "a"
-    assert verdict.winner({"a": passes, "b": passes}, b_minus_a_lower=0.001) == "b"
-    with pytest.raises(ValueError, match="interval"):
+    with pytest.raises(ValueError):
         verdict.winner({"a": passes, "b": passes})
 
 
