@@ -14,7 +14,7 @@ from typing import NoReturn
 import streamlit as st
 
 from gcwrapped.config import ServeSettings
-from gcwrapped.labeling.terminal import safe_text
+from gcwrapped.labeling.terminal import page_text
 from gcwrapped.serve import access
 
 PARAM = "k"
@@ -22,7 +22,7 @@ LINK = "gcw_link"  # the token's sha256
 PAGE = "gcw_page"  # the last page counted
 COUNTED_REFUSAL = "gcw_refused"
 
-REFUSED = "This link does not work. Open your private link again, or message Ryan."
+REFUSED = "Open this page again from the link Ryan sent you. If that does not work, message Ryan."
 UNAVAILABLE = "This page could not be loaded. Try again later, or message Ryan."
 
 log = logging.getLogger("gcwrapped.serve")
@@ -79,7 +79,7 @@ def chat_name(served: access.Served) -> None:
     A title is chat data. st.text, because every Streamlit heading element parses Markdown."""
     # A working link has a counted message in its thread, so there is exactly one row.
     (thread,) = served.rows["serve_thread"]
-    name = safe_text(thread["thread_title"] or "")
+    name = page_text(thread["thread_title"] or "")
     if name.strip():
         st.text(name)
 

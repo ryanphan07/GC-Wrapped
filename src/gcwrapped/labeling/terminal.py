@@ -12,6 +12,8 @@ import unicodedata
 from typing import Protocol
 
 EOF_KEY = ""  # what `key` returns when input is exhausted; `line` returns None. Both mean "quit".
+JOINERS = "\u200c\u200d"  # zero width non-joiner and joiner
+SKIN_TONES = frozenset(map(chr, range(0x1F3FB, 0x1F400)))
 
 
 class Terminal(Protocol):
@@ -41,6 +43,36 @@ def safe_text(text: str) -> str:
         else:
             out.append(ch)
     return "".join(out)
+
+
+def _between_emoji_or_letters(text: str, index: int) -> bool:
+    """Whether the characters either side of `text[index]` are ones a joiner can join.
+
+    Before it: a letter, a combining mark (part of the letter or emoji it follows: the variation
+    selector in the rainbow flag, the virama in Indic scripts), an emoji (category So) or a skin
+    tone. After it: a letter or an emoji.
+    """
+    if not 0 < index < len(text) - 1:
+        return False
+    before, after = text[index - 1], text[index + 1]
+    before_category = unicodedata.category(before)
+    after_category = unicodedata.category(after)
+    return (before_category[0] in "LM" or before_category == "So" or before in SKIN_TONES) and (
+        after_category[0] == "L" or after_category == "So"
+    )
+
+
+def page_text(text: str) -> str:
+    """`safe_text` for a web page, which can draw joined characters: U+200D and U+200C are kept
+    between emoji or letters, so a family emoji stays one picture.
+
+    Everything else is replaced as in `safe_text`, bidirectional overrides included. A terminal
+    keeps using `safe_text`.
+    """
+    return "".join(
+        ch if ch in JOINERS and _between_emoji_or_letters(text, i) else safe_text(ch)
+        for i, ch in enumerate(text)
+    )
 
 
 class StdTerminal:

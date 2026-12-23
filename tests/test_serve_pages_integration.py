@@ -175,6 +175,31 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
     assert not app.selectbox and not app.text_input and not app.chat_input and not app.button
 
 
+def test_the_refusal_says_to_open_the_sent_link_again() -> None:
+    # A refresh or a late return lands here too: the token is off the address by then.
+    assert session.REFUSED == (
+        "Open this page again from the link Ryan sent you. If that does not work, message Ryan."
+    )
+
+
+def test_a_joined_emoji_reaches_the_pages_whole(served: Warehouse, tokens: dict[str, str]) -> None:
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    served.execute(
+        "UPDATE analytics.fct_messages SET thread_title = %s WHERE thread_id = %s",
+        f"{family} a\u200d \u202e",
+        T1,
+    )
+    for table in ("analytics.fct_messages", "raw.sender_consent"):  # the profile is a view
+        served.execute(
+            f"UPDATE {table} SET sender_name = %s WHERE thread_id = %s AND sender_name = %s",
+            family,
+            T1,
+            ANA,
+        )
+    chat, name = _texts(_open(tokens[ANA1]))[:2]
+    assert chat == f"{family} a\ufffd \ufffd" and name == family
+
+
 @pytest.mark.parametrize("title", [None, "", " \n\t "])
 def test_a_chat_without_a_name_gets_no_empty_line(
     served: Warehouse, tokens: dict[str, str], title: str | None

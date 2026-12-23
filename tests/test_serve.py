@@ -497,6 +497,10 @@ def test_the_serve_service_is_local_only_and_holds_one_password() -> None:
     assert '- "checkip.amazonaws.com:127.0.0.1"' in service  # D132
 
 
+def test_the_serve_service_cannot_take_the_machines_memory() -> None:
+    assert "\n    mem_limit: 1g\n" in _service("serve")
+
+
 def test_the_serve_service_comes_back_when_docker_restarts() -> None:
     assert "\n    restart: unless-stopped\n" in _service("serve")
 
