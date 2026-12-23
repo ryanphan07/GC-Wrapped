@@ -95,6 +95,19 @@ esac
             "AllowFunnel": {address: funnel},
         }
 
+    @staticmethod
+    def foreground(config: dict[str, object]) -> dict[str, object]:
+        """`config` as served by a `tailscale funnel` or `serve` left running in a terminal."""
+        return {"Foreground": {"sentinel-session": config}}
+
+    @staticmethod
+    def tcp_forward(port: int, funnel: bool = False) -> dict[str, object]:
+        """Port 443 passed through as raw TCP to a local port: no `Web` entry."""
+        return {
+            "TCP": {"443": {"TCPForward": f"127.0.0.1:{port}"}},
+            "AllowFunnel": {f"{HOST}:443": funnel},
+        }
+
     def published(self, config: dict[str, object] | None) -> None:
         (self.directory / "funnel.json").write_text(json.dumps(config or {}), encoding="utf-8")
 

@@ -29,15 +29,17 @@ Known exposures: `/_stcore/health` and `/_stcore/metrics` (session counts, no me
 
 ## Whose Funnel it is (D160)
 
-Funnel is one setting of the whole machine: the public HTTPS address proxies to one local port, whatever env file or target set it. `tunnel-up`, `tunnel-down` and the tunnel steps of `go-live` and `go-dark` read `tailscale funnel status --json` first:
+Funnel is one setting of the whole machine: the public HTTPS address proxies to one local port, whatever env file or target set it. `tunnel-up`, `tunnel-down` and the tunnel steps of `go-live` and `go-dark` read `tailscale funnel status --json` first. That is the whole serve config: the background one, and one for each `tailscale funnel` or `tailscale serve` running in a terminal (without `--bg`). All of them count, and so does a `tailscale serve` open to the tailnet only, which holds the same address.
 
-| The public address | `tunnel-up`, `go-live` | `tunnel-down`, `go-dark` |
+| What port 443 serves, public or tailnet-only | `tunnel-up`, `go-live` | `tunnel-down`, `go-dark` |
 |---|---|---|
-| is off, or points at this env's `GCW_SERVE_PORT` | act | act |
-| points at anything else | refuse; `go-live` before anything starts | print `tunnel: skipped (another port)` and leave it |
+| nothing, or only proxies to this env's `GCW_SERVE_PORT` | act | act |
+| anything else, a raw TCP forward included | refuse; `go-live` before anything starts | print `tunnel: skipped (another port)` and leave it |
 | cannot be read | refuse | refuse; `go-dark` still revokes every link and removes the serve container, then says `go-dark: failed` |
 
-So pass the same `ENV_FILE` to all of them: without the real env file, `tunnel-down` sees the real Funnel as another port's. If `GCW_SERVE_PORT` changed while a Funnel was up, or the status cannot be read and the address must go, run `tailscale funnel reset` by hand.
+So pass the same `ENV_FILE` to all of them: without the real env file, `tunnel-down` sees the real Funnel as another port's. If `GCW_SERVE_PORT` changed while a Funnel was up, or the status cannot be read and the address must go, run `tailscale funnel reset` by hand; it wipes the whole serve config, other projects' settings included.
+
+A Funnel running in a terminal belongs to that terminal, and no target stops it. If it publishes this env's port, `tunnel-down` and `go-dark` fail and say the Funnel could not be turned off: stop it in that terminal, then run the target again. Tailscale Services entries are not read; this project makes none.
 
 ## Targets
 
@@ -51,8 +53,8 @@ All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_d
 | `make invite-links` | Issues a link to each eligible member without one and rewrites `GCW_INVITE_FILE` (member name, member id, chat, link) with every working link whose token it holds. A file written before the `chat` column is read and rewritten with the same links. |
 | `make revoke-link MEMBER=<id>` | Revokes that member's link; the next `invite-links` issues a new one if they are still eligible. |
 | `make revoke-all` | Revokes every link. |
-| `make tunnel-up` | Publishes the serve port with Tailscale Funnel; refuses without the CLI, a login, Funnel or a running serve container, while Funnel points at another port, or if its status cannot be read. |
-| `make tunnel-down` | Turns the public address off if it points at this env's serve port; leaves another port's alone. Refuses if the status cannot be read. |
+| `make tunnel-up` | Publishes the serve port with Tailscale Funnel; refuses without the CLI, a login, Funnel or a running serve container, while the HTTPS address serves something else, or if its status cannot be read. |
+| `make tunnel-down` | Turns the public address off if it serves only this env's serve port; leaves anything else alone. Refuses if the status cannot be read, and fails if the address stays public, as with a Funnel running in a terminal. |
 | `make tunnel-status` | Says whether the serve port is published. |
 | `make go-live` | `serve-up`, `invite-links`, `tunnel-up`, `serve-status`; the first success starts the usage window. `SYNTHETIC=1 TUNNEL=0` runs on this machine only and changes nothing in Tailscale. |
 | `make go-dark` | `revoke-all`, `tunnel-down`, `serve-down`, each tried even if an earlier one fails. With `SYNTHETIC=1` the database is gcw_dev and `tunnel-down` still goes by the port: a Funnel pointing at another env's serve port stays up. |
