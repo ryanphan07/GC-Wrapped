@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from gcwrapped.dashboard.wrapped import duration_text
-from gcwrapped.labeling.terminal import safe_text
+from gcwrapped.labeling.terminal import page_text
 from gcwrapped.serve import session
 
 # Past this many days a phone cannot tell the daily points apart, so the chart counts by month.
@@ -78,6 +78,6 @@ for row in sorted(
     key=lambda r: (r["is_others"], -r["messages"], r["member_name"]),
 ):
     with st.container(border=True):
-        st.text(safe_text(row["member_name"]))
+        st.text(page_text(row["member_name"]))
         st.text(_member_lines(row))
 session.loaded("activity", served.link_id)

@@ -200,6 +200,21 @@ def test_a_joined_emoji_reaches_the_pages_whole(served: Warehouse, tokens: dict[
     assert chat == f"{family} a\ufffd \ufffd" and name == family
 
 
+def test_a_joined_emoji_in_a_name_reaches_activity_whole(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    for table in ("analytics.fct_messages", "raw.sender_consent"):  # the profile is a view
+        served.execute(
+            f"UPDATE {table} SET sender_name = %s WHERE thread_id = %s AND sender_name = %s",
+            f"{family} a\u200d \u202e",
+            T1,
+            ANA,
+        )
+    app = _page(_open(tokens[ANA1]), ACTIVITY)
+    assert not app.exception and _names(app)[0] == f"{family} a\ufffd \ufffd"
+
+
 @pytest.mark.parametrize("title", [None, "", " \n\t "])
 def test_a_chat_without_a_name_gets_no_empty_line(
     served: Warehouse, tokens: dict[str, str], title: str | None
