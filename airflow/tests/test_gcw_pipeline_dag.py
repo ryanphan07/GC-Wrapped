@@ -1,5 +1,6 @@
 """DAG structure tests. Run inside the built image: `docker run --rm <image>:test`."""
 
+from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 
@@ -50,3 +51,8 @@ def test_schedule_and_run_settings(dag: DAG) -> None:
 
 def test_every_task_retries_once(dag: DAG) -> None:
     assert {t.task_id: t.retries for t in dag.tasks} == dict.fromkeys([*ORDER, "tag"], 1)
+
+
+def test_every_task_waits_thirty_seconds_before_its_retry(dag: DAG) -> None:
+    expected = dict.fromkeys([*ORDER, "tag"], timedelta(seconds=30))
+    assert {t.task_id: t.retry_delay for t in dag.tasks} == expected
