@@ -694,14 +694,19 @@ jobs:
           BAD="$LANDING/export_sentinel/your_instagram_activity/messages/inbox/SENTINELNAME_99999999999999"
           mkdir -p "$BAD"
           echo '{"participants": [{"name": "SENTINELNAME x"}], "title": "SENTINELNAME t", "messages": [{"sender_name": "SENTINELNAME bad", "timestamp_ms": "SENTINELTEXT not an int"}]}' > "$BAD/message_1.json"
+          start=$SECONDS
           set +e
           make real-ingest ENV_FILE="$ENV_FILE" 2>&1 | tee "$RUNNER_TEMP/out3.txt"
           code="${PIPESTATUS[0]}"
           set -e
+          seconds=$((SECONDS - start))
+          echo "third run seconds: $seconds"
           test "$code" -ne 0
           grep -q "^real-ingest: failed at " "$RUNNER_TEMP/out3.txt"
           if grep -qx "real-ingest: ok" "$RUNNER_TEMP/out3.txt"; then echo "unexpected real-ingest: ok"; exit 1; fi
           if grep -qi sentinel "$RUNNER_TEMP/out3.txt"; then echo "sentinel string on terminal output"; exit 1; fi
+          # A failed run must report quickly: the retry delay is 30 s, not Airflow's 5 minutes.
+          test "$seconds" -lt 200
       - name: Private log (synthetic data only) on failure
         if: failure()
         uses: actions/upload-artifact@v4

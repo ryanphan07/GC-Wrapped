@@ -12,7 +12,7 @@ and is skipped (exit 99) when GCW_LLM_URL is unset, so a stack without the llm s
 It talks only to the local llama.cpp server; the client refuses any other host.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from airflow.sdk import dag, task
 
@@ -20,6 +20,9 @@ GCW = "/opt/gcw-venv/bin/gcw"
 DBT = "/opt/gcw-venv/bin/dbt"
 DBT_DIRS = "--project-dir /opt/gcw/dbt --profiles-dir /opt/gcw/dbt"
 LANDING = '"${GCW_LANDING_DIR:?GCW_LANDING_DIR is not set}"'
+# Airflow's default is 5 minutes. A bad export fails the same way twice, so keep the wait short;
+# the one retry still covers a brief outage (e.g. `dbt deps` failing to download).
+RETRY_DELAY = timedelta(seconds=30)
 
 
 @dag(
@@ -28,7 +31,7 @@ LANDING = '"${GCW_LANDING_DIR:?GCW_LANDING_DIR is not set}"'
     start_date=datetime(2026, 11, 1, tzinfo=UTC),
     catchup=False,
     max_active_runs=1,
-    default_args={"retries": 1},
+    default_args={"retries": 1, "retry_delay": RETRY_DELAY},
     tags=["gcw"],
 )
 def gcw_pipeline() -> None:
