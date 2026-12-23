@@ -25,6 +25,7 @@ Tradeoff: three slow requests in a row now stop a run that might have recovered,
 ### Checks (dev stack)
 - make lint: pass. make test-integration: 446 passed, 14 skipped (embed and llm services not running, encoder group not installed), 1085.89 s.
 - make test, first run: 1489 passed, 1 failed, 1 skipped; the failure was the 60 s subprocess limit in tests/test_cli_errors.py::test_importing_every_module_loads_no_settings, on a loaded machine (load average about 7).
+- make lint test, second run: pass, 1490 passed, 1 skipped, 286.59 s.
 - tests/test_hung_server.py: 5 passed in under 30 s. With runner.py as on main, `test_three_timeouts_in_a_row_stop_tagging_and_keep_the_batch` fails (did not raise).
 
 ### Not verified
