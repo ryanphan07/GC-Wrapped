@@ -1,6 +1,6 @@
 # GC Wrapped
 
-GC Wrapped turns an Instagram group-chat export into a Postgres warehouse (dbt), tags messages by topic and sentiment, answers questions about the chat with citations to the source messages, and shows the result in a Streamlit dashboard: chat activity, a per-member "Wrapped" card and an Ask page. All model work runs on one machine with llama.cpp, model work on message text needs each sender's opt-in, and model and retrieval choices are measured against eval rules written down before the runs. It is a local application: nothing is hosted elsewhere, and the quickstart runs on synthetic data. An optional [go-live](#go-live-phase-4) shows two read-only pages from the same machine.
+GC Wrapped turns an Instagram group-chat export into a Postgres warehouse (dbt), tags messages by topic and sentiment, answers questions about the chat with citations to the source messages, and shows the result in a Streamlit dashboard: chat activity, a per-member "Wrapped" card and an Ask page. The tagging, embedding and answer models run on one machine with llama.cpp and use only messages whose sender opted in. The tagging model, the retrieval method and the answer prompt are chosen by eval rules written down before the runs. It is a local application: nothing is hosted elsewhere, and the quickstart runs on synthetic data. An optional [go-live](#go-live-phase-4) shows two read-only pages from the same machine.
 
 ## Results at a glance
 
@@ -8,52 +8,63 @@ A snapshot of measured rows from [METRICS.md](METRICS.md), copied as recorded (D
 
 | Area | Result | Measured |
 | --- | --- | --- |
-| [Data](METRICS.md#pipeline) | 10,796 messages from 11 Instagram group chats; all 58 members opted in per sender; idempotent re-ingest (0 inserted on rerun) | 2026-11-15 |
-| [dbt](METRICS.md#dbt) | 21 models, 201 data tests, 15 unit tests; CI builds them on every push | 2026-11-29 |
+| [Data](METRICS.md#pipeline) | 10,796 messages from 11 Instagram group chats; all 58 consent-ledger rows (one per chat and sender) opted in; loading the same export again inserts 0 | 2026-11-15 |
+| [dbt](METRICS.md#dbt) | 21 models, 201 data tests, 15 unit tests on that date (serve mode has added more since); CI builds the project on every push | 2026-11-29 |
 | [Tagging](METRICS.md#tagging-eval) | Qwen3.5-4B topic accuracy 0.462 [0.392, 0.533] on 199 hand labels (majority baseline 0.241); 6,015 messages tagged locally, 0 failures | 2026-11-24 |
 | [Retrieval](METRICS.md#retrieval-eval) | Vector recall@5 0.707 [0.555, 0.824], MRR@10 0.526 on 41 hand-written questions; p50 0.425 s per question; hybrid did not clear its win rule | 2026-11-28 |
 | [Answers](METRICS.md#answer-eval) | Prompt A/B: citation hit rate 0.463 → 0.634, paired difference +0.171 [0.073, 0.293]; prompt B promoted by its pre-registered rule | 2026-11-28 |
-| [Hand grading](METRICS.md#answer-eval) | One grader, 41 answers, each checked against its cited messages: accuracy 0.512 [0.365, 0.657], precision 0.808, supported by citations 0.885 | 2026-11-28 |
+| [Hand grading](METRICS.md#answer-eval) | One grader, 41 questions, 26 of them answered: accuracy 0.512 [0.365, 0.657] over all 41; over the 26 answered, precision 0.808 and supported by the cited messages 0.885 | 2026-11-28 |
 | [Classifier](METRICS.md#tagger-classifier) | Logistic regression on stored vectors: topic accuracy 0.362 vs the LLM's 0.462, difference −0.101 [−0.176, −0.025]; failed its pre-registered margin, so the LLM tagger stays | 2026-11-29 |
 
 Everything runs on one laptop with local models, at $0 in API cost.
+
+## Worth a look in the code
+
+- [dbt/models/marts/ask_messages.sql](dbt/models/marts/ask_messages.sql): consent enforced by the database. The role that answers questions can read messages only through this view, and [CI](.github/workflows/ci.yml) checks what that role cannot read or write.
+- [The revocation test in CI](.github/workflows/ci.yml): one synthetic sender is switched to "no", and their card and vectors are gone without a rebuild.
+- [src/gcwrapped/retrieval/window.py](src/gcwrapped/retrieval/window.py): each message is embedded with its neighbors, taken only from people who opted in.
+- [tests/isolation_guard.py](tests/isolation_guard.py): keeps the tests away from a real database.
+- [docs/decisions.md](docs/decisions.md): the win rules, written before the runs they judge, and the variants that lost.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-  subgraph ci["GitHub Actions: lint, tests, dbt build, end-to-end runs and eval gates on synthetic data"]
-    src["Instagram JSON export"]
-    subgraph airflow["Airflow DAG"]
-      parser["Parser with thread allowlist"]
-      raw[("Postgres: raw schema")]
-      dbt["dbt: staging, intermediate, marts"]
-    end
-    ledger["Per-sender consent ledger"]
-    tagger["Tagging: local llama.cpp"]
-    embedder["Embeddings: local llama.cpp"]
-    enrich[("Postgres: enrich schema, pgvector")]
-    retrieval["Retrieval: vector or hybrid"]
-    answers["Answers with citations: local llama.cpp"]
-    dashboard["Streamlit dashboard: Activity, Wrapped, Ask"]
-
-    src --> parser --> raw --> dbt
-    ledger --> raw
-    dbt --> tagger --> enrich
-    dbt --> embedder --> enrich
-    enrich -->|"tags, via dbt"| dbt
-    enrich --> retrieval --> answers --> dashboard
-    dbt --> dashboard
+  src["Instagram JSON export"]
+  subgraph airflow["Airflow DAG"]
+    parser["Parser with thread allowlist"]
+    raw[("Postgres: raw schema")]
+    dbt["dbt: staging, intermediate, marts, serve views"]
   end
+  ledger["Per-sender consent ledger"]
+  tagger["Tagging: local llama.cpp"]
+  embedder["Embeddings: local llama.cpp"]
+  enrich[("Postgres: enrich schema, pgvector")]
+  retrieval["Retrieval: vector or hybrid"]
+  answers["Answers with citations: local llama.cpp"]
+  dashboard["Streamlit dashboard: Activity, Wrapped, Ask"]
+  serve["Serve mode: Activity and Wrapped by private link"]
+
+  src --> parser --> raw --> dbt
+  ledger --> raw
+  dbt --> tagger --> enrich
+  dbt --> embedder --> enrich
+  enrich -->|"tags, via dbt"| dbt
+  embedder -->|"question vector"| retrieval
+  enrich --> retrieval --> answers --> dashboard
+  dbt --> dashboard
+  dbt --> serve
 ```
+
+GitHub Actions runs lint, tests, dbt builds, end-to-end runs and the tagging and retrieval eval gates, all on synthetic data.
 
 Business logic lives in the `gcwrapped` Python package. Airflow tasks only call its `gcw` CLI and dbt, so everything also runs and is tested without Airflow. The Airflow image keeps `gcwrapped` and dbt in their own virtualenv, built from `uv.lock`, so their dependencies cannot conflict with Airflow's pins. The reasons behind each design choice are in [docs/decisions.md](docs/decisions.md); the `D<n>` references below point there.
 
 ## Pipeline
 
 1. **Parse.** The parser reads Meta's "Download your information" JSON export ([format spec](docs/formats/instagram-schema.md)). It repairs Meta's text encoding and otherwise stays faithful to the source; cleaning happens in dbt. Only threads on the allowlist are opened.
-2. **Load.** SQL migrations create the schema. Messages are bulk-copied into `raw.messages` in one transaction, keyed by a hash of fields that do not change between exports. Re-ingesting the same or an overlapping export inserts only new messages, and every run is recorded in `raw.load_runs`.
-3. **Model.** dbt builds staging views, an intermediate model for conversation sessions, turns and reply time, and the marts, with data tests and unit tests. The marts hold no message text. The dashboard's read-only role is granted selected mart relations only.
+2. **Load.** SQL migrations create the schema. Messages are bulk-copied into `raw.messages` in one transaction, keyed by a hash of the thread, time, sender display name, content and attachments. Loading the same export again inserts nothing. An overlapping export inserts only new messages, unless a sender has changed their display name or a message has changed since; those are inserted a second time (D9, D14). Every run is recorded in `raw.load_runs`.
+3. **Model.** dbt builds staging views, an intermediate model for conversation sessions, turns and reply time, and the marts, with data tests and unit tests. The only marts that hold message text, or search data derived from it, are the two consent-filtered views the Ask page reads (`ask_messages` and `ask_message_embeddings`). The dashboard's read-only role is granted selected mart relations only.
 4. **Orchestrate.** The `gcw_pipeline` DAG runs `check_landing`, `migrate`, `ingest`, `dbt_deps_and_build` and `summarize` over a landing folder with one subfolder per export. An optional tagging task runs after the dbt build when a local model URL is configured. `make e2e` starts the database and dashboard and runs the DAG once.
 
 ## Enrichment and evals
@@ -125,7 +136,7 @@ Serve mode lets each member see their own results through a private link, over [
 ## Privacy
 
 - **Thread allowlist.** Ingestion is deny by default. It loads only thread IDs listed in `GCW_THREAD_ALLOWLIST`, fails if the list is empty, and has no bypass. Threads are selected by folder name before any file inside is opened. The format survey tools (`make inspect`, `make parse-check`) are the exception: they read a whole export, print aggregates and store nothing.
-- **Per-sender consent ledger.** A CSV outside the repo holds one row per thread and sender: `yes` (local work, and redacted external calls), `local` (this machine only), `no` or blank. Blank or missing means no (D69, D88). One dbt view, `fct_message_eligibility`, is the single definition, and it gates labeling, tagging, embeddings, answers, Wrapped cards and the Activity marts. Nothing the dashboard's reader role can read counts or names a sender who has not opted in (D128): Activity totals are opted-in totals, a reaction counts only when both people opted in, and a session's opener is blank if that person did not. Conversation sessions and reply times are still worked out over all messages, so another sender's timestamp, never their name, text or a count of their messages, can shape them (D125); session numbers can therefore have gaps. A dbt test checks the reader-visible relations against the ledger.
+- **Per-sender consent ledger.** A CSV outside the repo holds one row per thread and sender: `yes` (local work, and redacted external calls), `local` (this machine only), `no` or blank. Blank or missing means no (D69, D88). One dbt view, `fct_message_eligibility`, is the single definition, and it gates labeling, tagging, embeddings, answers, Wrapped cards and the Activity marts. As of the last dbt build, nothing the dashboard's reader role can read counts or names a sender who has not opted in (D128). After a revocation, Wrapped cards drop the sender when `consent-load` commits, and the Activity tables at the next build. Activity totals are opted-in totals, a reaction counts only when both people opted in, and a session's opener is blank if that person did not. Conversation sessions and reply times are still worked out over all messages, so another sender's timestamp, never their name, text or a count of their messages, can shape them (D125); session numbers can therefore have gaps. A dbt test checks the reader-visible relations against the ledger.
 - **Local models only.** The llama.cpp services publish on `127.0.0.1`. The client accepts only local hosts and compose service names, ignores proxy settings and follows no redirect.
 - **No cached prompts exposed.** Both services run with the slots endpoint disabled, so nothing on the machine can ask a server for the prompt it last processed.
 - **The expected model, one stack at a time.** Before a command or the Ask page sends text to a server, it checks that the server reports the expected model. Commands that start or use the model services refuse while another GC Wrapped stack's model containers are running, judged from container names and compose-project labels only. The Ask page and the Airflow tag task run inside their own stack's network, so they make the model check only (D126).
@@ -161,7 +172,7 @@ After `consent-load`, search, answers, new tagging runs and Wrapped cards alread
 
 ## Results
 
-Measured results, each with its date, commit and dataset, are in [METRICS.md](METRICS.md); [Results at a glance](#results-at-a-glance) above copies a few of them. Current project state is in [docs/STATUS.md](docs/STATUS.md).
+Measured results, each with its date, commit and dataset, are in [METRICS.md](METRICS.md); [Results at a glance](#results-at-a-glance) above copies a few of them. [docs/STATUS.md](docs/STATUS.md) is the note the last build session left for the next one.
 
 ## Quickstart on synthetic data
 
