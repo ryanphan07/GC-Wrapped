@@ -9,6 +9,7 @@ Decisions: D154 (what is served and how), D155 (what is counted), D156 (details)
 - **What a link shows:** its member's own Wrapped card, and Activity for that thread, each under the chat's name. Activity names members whose consent is `yes`; those who consented for local work only are counted together as "Others"; everyone else is in no count (D128).
 - **The chat's name** is the export's thread title: the one on the thread's newest counted message that has one, shown as plain text, and only through a link of that chat. It is shown as it is. In a two-person thread, or a group nobody named, Instagram's title can be people's names, whatever their consent: read the invite file's `chat` column before sending links.
 - **No captions** (D157): the pages do not say that topics and mood are model estimates, how consent groups names, or how to opt out. Opt-out is in the consent text members agreed to and in the message that carries each link. Deletion is `make consent-prune`.
+- **Between the two:** each page has one labeled link to the other, fixed at the bottom, because a phone keeps the page list closed; a refusal or failure page has none.
 - **Never:** message text, questions or answers, eval or grade data.
 - **Consent changes** apply when `consent-load` commits: the views read the ledger on every request. The next click on a revoked member's link is refused.
 

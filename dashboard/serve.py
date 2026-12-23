@@ -10,9 +10,14 @@ from gcwrapped.serve import session
 
 st.set_page_config(page_title="GC Wrapped", layout="wide")
 session.gate()  # stops here unless the session's link works
-st.navigation(
-    [
-        st.Page("serve_views/wrapped.py", title="Wrapped", default=True),
-        st.Page("serve_views/activity.py", title="Activity", url_path="activity"),
-    ]
-).run()
+wrapped = st.Page("serve_views/wrapped.py", title="Wrapped", default=True)
+activity = st.Page("serve_views/activity.py", title="Activity", url_path="activity")
+current = st.navigation([wrapped, activity])
+current.run()  # a page that refuses or fails calls st.stop(), so it gets no link
+# The page list is in the sidebar, which a phone keeps closed behind an unlabeled button. A label
+# renders Markdown, so it is fixed text: never a chat or member name.
+with st.bottom:
+    if current == wrapped:
+        st.page_link(activity, label="See the chat's activity")
+    else:
+        st.page_link(wrapped, label="Back to your Wrapped")
