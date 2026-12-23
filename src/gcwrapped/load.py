@@ -102,7 +102,7 @@ class LoadError(Exception):
 
 # psycopg server errors carry "COPY staging_messages, line 3, column content: "<value>"" in
 # diag.context. We only ever take the column name out of it, and only if it is a known column.
-_CONTEXT_COLUMN = re.compile(r"column (\w+)")
+_CONTEXT_COLUMN = re.compile(r"\bcolumn (\w+)")
 
 
 def _field_of(exc: BaseException) -> str | None:
