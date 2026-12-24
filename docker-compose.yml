@@ -110,9 +110,12 @@ services:
   serve:
     profiles: ["serve"]
     restart: unless-stopped
-    # Anyone who finds the host name can send files to Streamlit's upload address, which are held
-    # in memory on the machine that also runs the database.
+    # Anyone who finds the host name can reach Streamlit's upload address, which holds files in
+    # memory, so uploads are refused (--server.maxUploadSize=0; no page takes one). The limits still
+    # guard the machine that also runs the database against any other flood: at 1g, with no swap
+    # (memswap_limit equal to mem_limit), Docker ends the container and the restart policy restarts it.
     mem_limit: 1g
+    memswap_limit: 1g
     build:
       context: .
       dockerfile: dashboard/Dockerfile
@@ -133,7 +136,7 @@ services:
       - --server.enableXsrfProtection=true
       - --server.enableCORS=true
       - --server.maxMessageSize=5
-      - --server.maxUploadSize=1
+      - --server.maxUploadSize=0
       - --server.fileWatcherType=none
       - --client.showErrorDetails=none
       - --client.showErrorLinks=false
