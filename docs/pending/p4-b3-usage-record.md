@@ -8,6 +8,7 @@ For a later session to fold into STATUS.md, decisions.md, docs/golive.md, CLAUDE
 - serve/usage_record.py (new): `make usage-record` / `gcw usage-record`.
 - serve/commands.py: four refusal reasons and two line shapes. cli.py, Makefile: the command and target (`SYNTHETIC=1`, `PR=0`).
 - tests/test_usage_record.py, tests/test_usage_record_integration.py, tests/usage_record_support.py (new), tests/test_cli_dispatch.py.
+- CI fix: merged the #102 branch's test-only fix (3980597, PR #102): two redeploy tests started the real dev database, which CI's integration job cannot do.
 
 ### Deviations from brief
 - The rows say "links issued", not "links sent out": the database knows a link was made, not that it was sent.
@@ -17,6 +18,11 @@ For a later session to fold into STATUS.md, decisions.md, docs/golive.md, CLAUDE
 - Without `SYNTHETIC=1` the command refuses gcw_dev, so synthetic counts cannot be recorded as real.
 - The line in docs/plan.md replaces "usage rows still to record"; STATUS.md is not written by the command.
 - CI was not watched (the launch prompt said not to).
+
+### Checks (dev stack, synthetic data, 2026-12-24, after the merge)
+- `make lint test`: pass; 1657 passed, 1 skipped, 536 deselected.
+- `make test-integration` with a `docker` stand-in on PATH that always fails: pass; 496 passed, 40 skipped, no `docker` call.
+- `make test-warehouse`: pass; 35 passed, 1 skipped.
 
 ### Not verified
 - No run against real data, and no real `gh pr create` or `git push` from the command: tests push to a local bare repository and use a stand-in `gh`.
