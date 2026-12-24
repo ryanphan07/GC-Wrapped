@@ -12,13 +12,12 @@ st.set_page_config(page_title="GC Wrapped", layout="wide")
 session.gate()  # stops here unless the session's link works
 wrapped = st.Page("serve_views/wrapped.py", title="Wrapped", default=True)
 activity = st.Page("serve_views/activity.py", title="Activity", url_path="activity")
-current = st.navigation([wrapped, activity])
+current = st.navigation([wrapped, activity], position="hidden")
 current.run()  # a page that refuses or fails calls st.stop(), so it gets no link
-# The page list is in the sidebar, which a phone keeps closed behind an unlabeled button, so the
-# link is a bordered full-width row that looks tappable. A label renders Markdown, so it is fixed
-# text: never a chat or member name.
-# Streamlit drops the query string on a page switch unless the link names it, and a refresh of an
-# address without `?k=` is refused.
+# The page list is hidden: a switch from it drops the query string, and a refresh of an address
+# without `?k=` is refused. So this row is the only way between the pages, bordered and full width
+# to look tappable. A label renders Markdown, so it is fixed text: never a chat or member name.
+# `keep` names the query string, which a page switch otherwise drops.
 keep = None
 if session.PARAM in st.query_params:
     keep = {session.PARAM: st.query_params[session.PARAM]}
