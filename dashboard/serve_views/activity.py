@@ -40,21 +40,51 @@ def _member_lines(row: dict[str, Any]) -> str:
     )
 
 
+def _value_label(when: str, messages: int) -> str:
+    return f"{when}: {messages:,} message{'' if messages == 1 else 's'}"
+
+
 def _chart(data: pd.DataFrame, mark: str, x: str, x_type: str, x_title: str) -> None:
     # Not the built-in bar and line charts: they pan on drag, so a scrolling thumb moves the axes.
     count = {"field": "messages", "type": "quantitative", "title": "messages"}
     x_axis: dict[str, Any] = {"grid": False}
     if x_type == "quantitative":
         x_axis["tickMinStep"] = 1
-    spec: dict[str, Any] = {
-        "mark": {"type": mark, "tooltip": True},
-        "encoding": {
-            "x": {"field": x, "type": x_type, "title": x_title, "axis": x_axis},
-            "y": {**count, "axis": {"tickMinStep": 1}},
-        },
+    encoding = {
+        "x": {"field": x, "type": x_type, "title": x_title, "axis": x_axis},
+        "y": {**count, "axis": {"tickMinStep": 1}},
     }
-    if mark == "line":
-        spec["mark"]["point"] = "transparent"  # a day can be tapped without drawing dots
+    # The hover tooltip does not open on a tap, so a click also picks the nearest x (a finger often
+    # lands between two bars) and writes its value above the chart. It stays in the browser.
+    picked = {"type": "point", "encodings": ["x"], "nearest": True, "on": "click", "toggle": False}
+    spec: dict[str, Any] = {
+        "layer": [
+            {"mark": {"type": mark, "tooltip": True}, "encoding": encoding},
+            {
+                "mark": {"type": "point", "opacity": 0, "tooltip": True},
+                "params": [{"name": "picked", "select": picked}],
+                "encoding": encoding,
+            },
+            {
+                "transform": [{"filter": {"param": "picked", "empty": False}}],
+                "mark": {
+                    "type": "text",
+                    "align": "right",
+                    "baseline": "bottom",
+                    "dy": -6,
+                    "fontSize": 14,
+                    "color": "#808495",  # the default black is unreadable in dark mode
+                },
+                "encoding": {
+                    "x": {"value": "width"},
+                    "y": {"value": 0},
+                    "text": {"field": "value_label", "type": "nominal"},
+                },
+            },
+        ],
+        # without room at the top the value is clipped away
+        "padding": {"top": 28, "left": 5, "right": 5, "bottom": 5},
+    }
     st.vega_lite_chart(data, spec, width="stretch", height=300)
 
 
@@ -75,22 +105,30 @@ if (daily["activity_date"].max() - daily["activity_date"].min()).days > DAILY_DA
     st.subheader("Messages per month")
     # resample keeps a month without messages as a zero.
     monthly = daily.resample("MS", on="activity_date")["messages"].sum().reset_index()
+    monthly["value_label"] = [
+        _value_label(f"{day:%b %Y}", n)
+        for day, n in zip(monthly["activity_date"], monthly["messages"], strict=True)
+    ]
     _chart(monthly, "bar", "activity_date", "temporal", "month")
 else:
     st.subheader("Messages per day")
     # resample keeps a day without messages as a zero.
     daily = daily.resample("D", on="activity_date")["messages"].sum().reset_index()
+    # worded here, not in the browser, so that no time zone can move a date by a day
+    daily["value_label"] = [
+        _value_label(f"{day:%b} {day.day}, {day.year}", n)
+        for day, n in zip(daily["activity_date"], daily["messages"], strict=True)
+    ]
     _chart(daily, "line", "activity_date", "temporal", "date")
 
 st.subheader("Messages by hour of day")
 by_hour = {row["hour_of_day"]: row["messages"] for row in served.rows["serve_hours"]}
-_chart(
-    pd.DataFrame({"hour_of_day": range(24), "messages": [by_hour.get(h, 0) for h in range(24)]}),
-    "bar",
-    "hour_of_day",
-    "quantitative",
-    "hour of day",
-)
+hours = pd.DataFrame({"hour_of_day": range(24), "messages": [by_hour.get(h, 0) for h in range(24)]})
+hours["value_label"] = [
+    _value_label(f"{h:02d}:00", n)
+    for h, n in zip(hours["hour_of_day"], hours["messages"], strict=True)
+]
+_chart(hours, "bar", "hour_of_day", "quantitative", "hour of day")
 
 # Last, because it grows with the chat: one card per member, most messages first, Others at the end.
 st.subheader("Member leaderboard")
