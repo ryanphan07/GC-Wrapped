@@ -5,6 +5,7 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 # Runtime deps + the dashboard group only; no dev tools, no dbt.
 RUN uv sync --frozen --no-dev --group dashboard
+RUN uv run --no-sync python -m gcwrapped.dashboard.page_head
 COPY dashboard ./dashboard
 # Streamlit reads .streamlit/config.toml from the working directory (showErrorDetails = false).
 COPY .streamlit ./.streamlit
