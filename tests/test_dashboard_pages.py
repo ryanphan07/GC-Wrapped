@@ -46,15 +46,26 @@ def _profile(**changes: object) -> dict[str, Any]:
 
 def test_the_card_says_each_field_in_plain_words() -> None:
     assert wrapped.card_lines(_profile()) == [
-        "Messages sent: 1,234",
-        "Share of the thread's messages: 23%",
-        "Most active: Tuesdays at 10 pm",
+        "Messages typed: 1,234",
+        "Share of the chat's typed messages: 23%",
+        "Busiest day: Tuesdays",
+        "Busiest hour: 10 pm",
         "Typical reply time: 3 minutes",
         "First message: 2 January 2024",
         "Last message: 5 March 2026",
         "Top topics: plans, sports and fitness, banter",
         "Mood: 40% positive, 50% neutral, 10% negative",
     ]
+
+
+def test_no_card_line_joins_a_weekday_and_an_hour() -> None:
+    # the mart counts the two separately, so the member may never have written at that pair
+    for weekday in range(1, 8):
+        for hour in range(24):
+            profile = _profile(most_active_weekday=weekday, most_active_hour=hour)
+            for line in wrapped.card_lines(profile):
+                has_day = any(day.removesuffix("s") in line for day in wrapped.WEEKDAYS)
+                assert not (has_day and re.search(r"\b\d{1,2} [ap]m\b", line))
 
 
 @pytest.mark.parametrize("missing", [None, float("nan")])

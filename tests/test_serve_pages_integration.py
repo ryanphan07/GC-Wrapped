@@ -144,7 +144,7 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
     assert _kinds(app) == ["title", "text", "text", "text"]
     assert app.title[0].value == "Wrapped"
     chat, name, card = _texts(app)
-    assert chat == TITLES[T1] and name == ANA and "Messages sent: 5" in card
+    assert chat == TITLES[T1] and name == ANA and "Messages typed: 5" in card
     _no_opt_out(app)
     assert "k" not in app.query_params  # off the address bar once it is checked
     for other in (BO, CY, OWNER, LEE, TITLES[T2]):
@@ -274,8 +274,9 @@ def test_a_long_chat_is_charted_by_month(
     # April is the far message's month; February and March stay on the axis as zeros
     if unit == "month":
         assert counts == [13, 0, 0, 1]
-    else:  # one point per day that has messages
-        assert len(counts) == 3 and counts[-1] == 1
+    else:  # one point per day from the first message to the last, silent days at zero
+        assert len(counts) == 91 and counts[-1] == 1
+        assert sum(counts[:2]) == 13 and counts[2:-1] == [0] * 88
 
 
 def test_the_other_thread_is_another_link(served: Warehouse, tokens: dict[str, str]) -> None:

@@ -93,10 +93,10 @@ def card_lines(profile: Mapping[str, Any]) -> list[str]:
             for share, name in zip(shares, ("positive", "neutral", "negative"), strict=True)
         )
     return [
-        f"Messages sent: {int(profile['messages_sent']):,}",
-        f"Share of the thread's messages: {percent_text(float(profile['thread_share']))}",
-        f"Most active: {WEEKDAYS[int(profile['most_active_weekday']) - 1]} at "
-        f"{hour_text(int(profile['most_active_hour']))}",
+        f"Messages typed: {int(profile['messages_sent']):,}",
+        f"Share of the chat's typed messages: {percent_text(float(profile['thread_share']))}",
+        f"Busiest day: {WEEKDAYS[int(profile['most_active_weekday']) - 1]}",
+        f"Busiest hour: {hour_text(int(profile['most_active_hour']))}",
         "Typical reply time: "
         + ("no replies yet" if _missing(reply) else duration_text(float(reply))),
         f"First message: {date_text(profile['first_message_date'])}",
