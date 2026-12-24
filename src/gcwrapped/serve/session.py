@@ -1,9 +1,9 @@
 """The served app's session gate (D154), the only Streamlit code under src/.
 
-`gate` runs on every script run, before any page: it takes `?k=` off the address bar, keeps only the
-token's hash in session state and stops with the refusal page unless that hash opens a link. Pages
-get their rows through `load`, which asks `access.read` again, so a revoked link stops working on
-the next click.
+`gate` runs on every script run, before any page: it reads `?k=`, keeps only the token's hash in
+session state and stops with the refusal page unless that hash opens a link. `?k=` stays on the
+address, so a refresh or another browser opening it starts a working session. Pages get their rows
+through `load`, which asks `access.read` again, so a revoked link stops working on the next click.
 
 Nothing is cached across sessions, and the log gets exception type names only.
 """
@@ -87,12 +87,13 @@ def chat_name(served: access.Served) -> None:
 def gate() -> None:
     if PARAM in st.query_params:
         hashed = access.token_hash(st.query_params[PARAM])
-        st.query_params.clear()
-        # A new token replaces whatever the session held, working or not.
-        st.session_state.pop(LINK, None)
-        st.session_state.pop(PAGE, None)
-        if hashed is not None:
-            st.session_state[LINK] = hashed
+        # A new token replaces whatever the session held, working or not. The same one again is a
+        # rerun, which keeps PAGE so that `loaded` does not count the page twice.
+        if st.session_state.get(LINK) != hashed:
+            st.session_state.pop(LINK, None)
+            st.session_state.pop(PAGE, None)
+            if hashed is not None:
+                st.session_state[LINK] = hashed
     load()
 
 

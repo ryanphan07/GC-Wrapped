@@ -17,6 +17,11 @@ current.run()  # a page that refuses or fails calls st.stop(), so it gets no lin
 # The page list is in the sidebar, which a phone keeps closed behind an unlabeled button, so the
 # link is a bordered full-width row that looks tappable. A label renders Markdown, so it is fixed
 # text: never a chat or member name.
+# Streamlit drops the query string on a page switch unless the link names it, and a refresh of an
+# address without `?k=` is refused.
+keep = None
+if session.PARAM in st.query_params:
+    keep = {session.PARAM: st.query_params[session.PARAM]}
 with st.bottom, st.container(border=True):
     if current == wrapped:
         st.page_link(
@@ -25,6 +30,7 @@ with st.bottom, st.container(border=True):
             icon=":material/arrow_forward:",
             icon_position="right",
             width="stretch",
+            query_params=keep,
         )
     else:
         st.page_link(
@@ -32,4 +38,5 @@ with st.bottom, st.container(border=True):
             label="Back to your Wrapped",
             icon=":material/arrow_back:",
             width="stretch",
+            query_params=keep,
         )

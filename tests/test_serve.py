@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -670,3 +671,75 @@ def test_each_make_target_runs_its_command(target: str) -> None:
 def test_make_down_stops_serve_too() -> None:
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     assert "$(COMPOSE) --profile serve --profile llm --profile embed down\n" in makefile
+
+
+# --- the session gate. Marked integration because only that CI job has streamlit; no database -----
+
+TOKEN, OTHER_TOKEN = "a" * 43, "b" * 43
+
+
+class _Stopped(Exception):
+    pass
+
+
+def _stop() -> None:
+    raise _Stopped
+
+
+@pytest.fixture
+def gate(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """`session.gate` with stand-ins for Streamlit and for the database: TOKEN and OTHER_TOKEN
+    open a link, nothing else does."""
+    pytest.importorskip("streamlit")
+    from gcwrapped.serve import session
+
+    fake = SimpleNamespace(query_params={}, session_state={}, stop=_stop)
+    fake.title = fake.text = lambda text: None
+    opens = {access.token_hash(t) for t in (TOKEN, OTHER_TOKEN)}
+
+    def read(url: str, hashed: str, *views: str) -> None:
+        if hashed not in opens:
+            raise access.Refused
+
+    monkeypatch.setattr(session, "st", fake)
+    monkeypatch.setattr(session, "_url", lambda: "unused")
+    monkeypatch.setattr(access, "read", read)
+    monkeypatch.setattr(access, "record", lambda *args: None)
+    return SimpleNamespace(st=fake, run=session.gate, link=session.LINK, page=session.PAGE)
+
+
+@pytest.mark.integration
+def test_the_gate_keeps_the_token_on_the_address_so_a_refresh_loads(gate: SimpleNamespace) -> None:
+    gate.st.query_params["k"] = TOKEN
+    for _ in range(2):  # the second time as a refresh: the same address, an empty session
+        gate.st.session_state.clear()
+        gate.run()
+        assert gate.st.query_params == {"k": TOKEN}
+        assert gate.st.session_state == {gate.link: access.token_hash(TOKEN)}
+
+
+@pytest.mark.integration
+def test_only_a_changed_token_forgets_the_counted_page(gate: SimpleNamespace) -> None:
+    gate.st.query_params["k"] = TOKEN
+    gate.run()
+    gate.st.session_state[gate.page] = "wrapped"
+    gate.run()
+    assert gate.st.session_state[gate.page] == "wrapped"
+    gate.st.query_params.clear()  # a page switch drops the query string
+    gate.run()
+    assert gate.st.session_state[gate.page] == "wrapped"
+    gate.st.query_params["k"] = OTHER_TOKEN
+    gate.run()
+    assert gate.st.session_state == {gate.link: access.token_hash(OTHER_TOKEN)}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("bad", ["", "short", "x" * 43])
+def test_an_empty_or_invalid_token_ends_the_session(gate: SimpleNamespace, bad: str) -> None:
+    gate.st.query_params["k"] = TOKEN
+    gate.run()
+    gate.st.session_state[gate.page] = "wrapped"
+    gate.st.query_params["k"] = bad
+    with pytest.raises(_Stopped):
+        gate.run()
+    assert gate.link not in gate.st.session_state and gate.page not in gate.st.session_state
