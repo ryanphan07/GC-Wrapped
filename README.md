@@ -164,7 +164,7 @@ The threat model and the commands are in [docs/golive.md](docs/golive.md). To tr
 
 ### Deleting data
 
-There is no self-service deletion. A member asks, and the owner runs the commands:
+There is no self-service deletion. A member asks, and the owner runs the commands. To remove what was derived from their messages:
 
 ```
 # 1. set the sender's rows in the consent ledger to "no"
@@ -185,6 +185,19 @@ After `consent-load`, search, answers, new tagging runs and Wrapped cards alread
 - An old-format retrieval or answer eval file that refers to an ineligible message is deleted whole.
 - Neither command rebuilds dbt tables. Until the next dbt build, tables such as the tag aggregates still hold what they were last built from.
 - After `purge-unlisted`, run `consent-prune` to clear the private files, then rebuild the dbt tables.
+
+#### Deleting a person's messages
+
+`consent-prune` leaves the raw messages. `make purge-member` deletes one person's messages, their reactions, the tags and vectors made from their messages and their usage rows, revokes their link and sets their consent to `no`. Later ingests leave them out.
+
+1. Find their id: the `member_id` column of the invite file. Someone without a link is not in it: `printf '%s' '<thread id>-<display name>' | md5sum` gives the id.
+2. `make purge-member MEMBER=<id> ENV_FILE=<env file>`, read the counts, then run it again with `CONFIRM=1`.
+3. Set their ledger answer to `no`.
+4. `make real-ingest ENV_FILE=<env file>` (synthetic stack: `make e2e`): rebuilds the dbt tables and the Airflow image.
+5. `make consent-prune APPLY=1 ENV_FILE=<env file>`: hand labels and eval files.
+6. Delete their row from the ledger; after step 4, `consent-load` rejects it as `unknown_sender`.
+
+A person in two chats has two ids: repeat for each. It does not reach other people's messages that name or quote them, chat titles, the export files or backups ([the full list](docs/decisions.md#d191--2026-12-24--purge-member-deletes-one-persons-data-extends-d91-d101)).
 
 ## Results
 

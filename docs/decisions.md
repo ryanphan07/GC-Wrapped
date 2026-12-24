@@ -1138,3 +1138,45 @@ line points are built) are possible.
 
 ## D185 — 2026-12-24 — The link between the serve pages is a bordered full-width row (amends D169)
 The D169 link stays `st.page_link`, inside `st.container(border=True)` in `st.bottom`, with `width="stretch"` and a Material Symbols arrow (served by Streamlit itself, D130). Labels and targets are unchanged (D169). Not `st.button` with `st.switch_page`: a tap would rerun the current page, database reads included, before switching. Not custom CSS: it depends on Streamlit's class names (D159). Cost: the bar is taller.
+
+## D186 — 2026-12-24 — go-live and serve-status print the usage window (amends D155 and D158)
+`make go-live` and `make serve-status` print `window start`, `window end` and `window: open` or `over`, `window: not started` with no stored start, and `window: unknown` if the read fails. `go-live` into an ended window adds one line saying page loads are not counted, then succeeds. Dates and state come from the helper `usage-summary` uses: the end computed in UTC, the state from the database's clock. `GCW_OWNER_MEMBER` is not used, since the dates do not depend on it.
+Alternative: `go-live` refuses once the window is over.
+Why: links sent into an ended window are never counted, and after a member loads one `reset-window` refuses for good (D158). A redeploy after a real window that keeps the site up is legitimate, and refusing it would push towards a reset.
+Tradeoff: nothing stops the links being sent; the owner still has to read the line. If the window read fails inside `go-live`, it prints `window: unknown`, no warning, and `go-live: ok`.
+
+## D187 — 2026-12-24 — Serve pages leave the link's secret in the address (amends D154, D156)
+Ryan decided this on 2026-12-24. `gate()` no longer clears the query string, so a refresh, a reconnect after the session is gone and "open in Safari" load the page instead of the refusal page. The session still holds only the token's hash; the same token again keeps the counted page, a different one replaces the session. Streamlit drops the query string on a page switch, so the bottom page link passes `?k=` to the other page (`st.page_link(query_params=...)`). The sidebar's page list cannot, so a refresh after switching there is still refused. Revocation is unchanged: every run reads `serve.links`.
+Cost: the secret stays visible in the address bar, so it is in browser history and in any screenshot or copied address; whoever gets it sees what the member sees until `revoke-link`. A refresh is now a new session and counts as a new page load (D155).
+
+## D188 — 2026-12-24 — Serve mode counts only senders whose consent is yes (amends D154, D156)
+Serve mode's views count only messages from senders whose consent is `yes` (`external_ok`). A sender who said `local` is in no serve total, chart, leaderboard row, member count, reaction or chat name, and there is no "Others" card. The served Wrapped card's share of the chat is recomputed over `yes` senders. The local dashboard's marts still count `local_ok` senders (D88, D128). Ryan, 2026-12-24: "No, count only those who said a full yes".
+Alternative: keep "Others"; show it only when it stands for two or more people.
+Why: in a chat with exactly one `local` sender, "Others" was that person, and chat-mates could tell. A threshold of two still says something about a small group and adds a rule to explain.
+Tradeoff: served totals are smaller than the chat's real ones, and the pages do not say so. Sessions and reply times are still shaped by other senders' timestamps (D125). The "Others" columns and grouping in the views are now constant and could be removed.
+
+## D189 — 2026-12-24 — The redeploy is one command (amends D154 and D158)
+`make redeploy ENV_FILE=<file>` checks every precondition at once, then runs consent-coverage, real-ingest, reset-window, go-live and a check of the result (window open, at least one working link, pages `ok`, tunnel up), each through its own function. It prints only lines that wholly match a fixed pattern; the one exception is the `continue:` line, which repeats the ENV_FILE the caller typed.
+It asks `Continue? [y/N]`, no answer meaning no, in three cases: senders who answered `local` or have not answered; reset-window refusing because a member used a link (yes keeps the old window); origin unreachable.
+A stop names the step, what is public now (asked of Tailscale and Docker, not inferred) and `FROM=<step>`, which repeats the preflight. A stop at the ingest says the old pages may already show some new data.
+The free-disk floor is 5 GiB; the check starts a throwaway container from the database image, because Docker Desktop keeps images on its own disk.
+`SYNTHETIC=1` runs on the dev stack: it ingests with `make e2e`, because the guarded real-data runner refuses the dev env file (its output goes through the same line filter), does not check the git checkout, and stands in one synthetic member as owner and a temporary directory for the label directory.
+Alternative: a shell script or a make target chaining the four commands.
+Why: a chain cannot ask about one refusal and stop on every other, cannot say what is public, and passes on whatever the commands print.
+Tradeoff: redeploy depends on private helpers of the modules it calls, and on the wording of consent-coverage's count lines.
+
+## D190 — 2026-12-24 — The usage result is written by one command (amends D155 and D164)
+`make usage-record ENV_FILE=<file>` refuses until the window is over and once the window is in METRICS.md or on a `usage-record-<start date>` branch. It takes the counts from `usage.read`, writes one METRICS.md "Usage" row, one README "Results at a glance" row and the docs/plan.md status in a new worktree of origin/main, asks `[y/N]`, then commits, pushes and opens the PR. Every sentence is fixed in code and takes only numbers, UTC times and a commit id. A percentage (days 8-14 of active members, over all active members, rounded down) appears only from 5 active members. The rows say "links issued", not "links sent out": the database knows a link was made, not that it was sent. "Came back in the second week" is written as active members in days 8-14. Without `SYNTHETIC=1` the command refuses the dev database, so synthetic counts cannot be recorded as real; with it, every row is labeled SYNTHETIC and nothing is pushed. docs/STATUS.md is not written by the command.
+Alternative: copy the counts by hand; write a "came back" count (active in both weeks).
+Why: hand copying is where a typing error or a claim nobody counted gets in. A both-weeks count would be a usage number D155 did not fix before launch.
+Tradeoff: the README cannot say how many people returned, only how many were active in each week.
+
+## D191 — 2026-12-24 — purge-member deletes one person's data (extends D91, D101)
+Ryan asked on 2026-12-24 for a command that deletes one person's messages. `make purge-member MEMBER=<id> [CONFIRM=1]`, a dry run unless `CONFIRM=1`, one transaction.
+It removes their `raw.messages` rows, their reactions on other messages in that chat, tags of their messages, every vector whose window held one of their messages and their usage rows; it revokes their invite link and sets `raw.sender_consent` to `no`. A member who only reacted is also found.
+Migration 011 adds `raw.purged_members` (member key and time, no name): every later ingest leaves their messages and reactions out and prints how many messages it left out. `consent-load` refuses while the ledger says anything but `no` for a purged member (`failed at ledger (PurgedMember)`); a removed row is accepted. The command never edits the ledger. The check is in `purge_member.py`, run through `ledger.run_load`'s start hook, because `ledger.py` is protected.
+The member key is `md5(thread_id || '-' || display name)`, the dbt_utils form, so it is the id in the invite file.
+Not reached: other people's messages that name or quote them, chat titles with their name, links other people shared; the export files, database backups, Postgres's freed pages and WAL; dbt's built tables until the next build; hand labels and eval files until `consent-prune` (`consent_priorities.csv` is never pruned); their invite and messages file rows until the next `invite-links`; tags of other people's messages that had their text as context. A new display name is a new member key: its messages load with blank consent, so nothing is derived from them, but they are in `raw`. An Airflow image built before this change does not leave them out. Deleting their usage rows lowers the D155 counts, and if they were the only friend who used a link, `reset-window` (which `redeploy` runs) is no longer refused.
+Alternative: rely on `consent-prune`, which keeps the raw messages.
+Why: a member can ask for their messages to be deleted, and without the stored key the next ingest of the same export would load them again.
+Tradeoff: the database remembers a hash of who was purged.
