@@ -103,3 +103,33 @@ Append-only; the rules are in CLAUDE.md, "Resume log".
 **How:** Python, pandas `resample`, Streamlit; pytest unit and integration tests on synthetic data.
 **Measured:** none
 **Unverified:** The pages on a real phone after the next `make go-live`.
+
+## 2026-12-23 — qt-serve-page-title
+**Built:** the dashboard image's first HTML is titled `GC Wrapped` and carries a `noindex, nofollow` robots tag.
+**How:** Python, Docker build step, Streamlit's installed `index.html`, pytest.
+**Measured:** none.
+**Unverified:** the real serve image after the next redeploy.
+
+## 2026-12-23 — p4-b3-invite-messages
+**Built:** `make invite-links` also writes a ready-to-paste message for each invite link, keeping the owner's marks across reruns (synthetic data).
+**How:** Python, psycopg 3, Postgres; atomic file replacement before the transaction commits; blocks matched to stored links by token sha256.
+**Measured:** none
+**Unverified:** no real-data run.
+
+## 2026-12-23 — p4-b3-page-check
+**Built:** `make go-live` refuses, and `make serve-status` reports, when the served pages cannot read their data or record a visit.
+**How:** Python, psycopg 3 (LIMIT 0 reads, a rolled-back insert, connect and statement timeouts) run through `docker compose exec` as the serving role; pytest against Postgres.
+**Measured:** none
+**Unverified:** A real-data go-live.
+
+## 2026-12-24 — p4-b3-still-charts
+**Built:** The served Activity page's charts carry no pan or zoom binding.
+**How:** Python, Streamlit `st.vega_lite_chart`, hand-written Vega-Lite specs, Streamlit AppTest.
+**Measured:** none
+**Unverified:** Touch behaviour and appearance on a real phone.
+
+## 2026-12-24 — p4-b3-page-button
+**Built:** the link between serve mode's Wrapped and Activity pages is a bordered full-width row with an arrow.
+**How:** Python, Streamlit (`st.container`, `st.page_link`), pytest with Streamlit AppTest.
+**Measured:** none
+**Unverified:** how it looks and taps on a phone.

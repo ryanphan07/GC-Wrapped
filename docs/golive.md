@@ -1,6 +1,6 @@
 # Go-live (serve mode)
 
-Decisions: D154 (what is served and how), D155 (what is counted), D156 (details), D157 (no captions, the chat's name), D158 (the window's one restart), D159 (details of both), D160 (whose Funnel it is; the database's restart policy), D175 (what the tunnel commands read), D176 (no uploads, no swap), D178 (serve-up's order, the window in usage-summary), D179 (sessions kept 12 hours), D180 (what the labels say). The manual steps, Tailscale setup included, are in the "Run in your terminal" block of the PR that added this.
+Decisions: D154 (what is served and how), D155 (what is counted), D156 (details), D157 (no captions, the chat's name), D158 (the window's one restart), D159 (details of both), D160 (whose Funnel it is; the database's restart policy), D175 (what the tunnel commands read), D176 (no uploads, no swap), D178 (serve-up's order, the window in usage-summary), D179 (sessions kept 12 hours), D180 (what the labels say), D181 (the first HTML's title and robots tag), D182 (the messages file), D183 (the page check), D184 (no pan or zoom on the charts), D185 (how the link between pages looks). The manual steps, Tailscale setup included, are in the "Run in your terminal" block of the PR that added this.
 
 ## What is served, and to whom
 
@@ -9,7 +9,7 @@ Decisions: D154 (what is served and how), D155 (what is counted), D156 (details)
 - **What a link shows:** its member's own Wrapped card, and Activity for that thread, each under the chat's name. Activity names members whose consent is `yes`; those who consented for local work only are counted together as "Others"; everyone else is in no count (D128).
 - **The chat's name** is the export's thread title: the one on the thread's newest counted message that has one, shown as plain text, and only through a link of that chat. It is shown as it is. In a two-person thread, or a group nobody named, Instagram's title can be people's names, whatever their consent: read the invite file's `chat` column before sending links.
 - **No captions** (D157): the pages do not say that topics and mood are model estimates, how consent groups names, or how to opt out. Opt-out is in the consent text members agreed to and in the message that carries each link. Deletion is `make consent-prune`.
-- **Between the two:** each page has one labeled link to the other, fixed at the bottom, because a phone keeps the page list closed; a refusal or failure page has none.
+- **Between the two:** each page has one labeled link to the other, a bordered full-width row fixed at the bottom, because a phone keeps the page list closed; a refusal or failure page has none.
 - **Never:** message text, questions or answers, eval or grade data.
 - **Consent changes** apply when `consent-load` commits: the views read the ledger on every request. The next click on a revoked member's link is refused.
 
@@ -23,7 +23,7 @@ Phone → Tailscale Funnel relay (passes encrypted bytes) → `tailscaled` on th
 2. **A stranger with the hostname** (it is in public certificate logs) gets one refusal page; refusals are counted; there is no rate limit, so a flood can slow the laptop and grow the usage table.
 3. **A bug in Streamlit or the app** runs in a container holding one database password, for a role that reads the serving views (every member's rows in them), inserts usage rows and can change only its own settings and password.
 4. **Publishing the wrong thing:** only the `serve` service's port is published, and `tunnel-up` refuses unless that container holds it and Funnel is off or already points at it; a background Funnel outlives restarts, so end with `go-dark`, not `make down`.
-5. **The invite file** holds names and live links in plain text: it stays outside the repo, mode 0600, and anyone who can read it can open every page.
+5. **The invite file and the messages file beside it** hold names and live links in plain text: both stay outside the repo, mode 0600, and anyone who can read either can open every page in it.
 6. **Uploads:** the serve app refuses every file (upload limit 0) and its container has 1 GB of memory and no swap, so a stranger cannot store files on the laptop; a flood of sessions or requests is still not limited.
 
 Known exposures: `/_stcore/health` and `/_stcore/metrics` (session counts, no member data) answer without a token, and pages may be framed. The site is down while the laptop sleeps. The database and the serve container come back by themselves when Docker restarts, serve with the same password. `serve-down` and `go-dark` remove the serve container, so it stays down; `make down` removes both.
@@ -44,20 +44,20 @@ A Funnel running in a terminal belongs to that terminal, and no target stops it.
 
 ## Targets
 
-All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_dev only). Each prints fixed lines.
+All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_dev only). Each prints fixed lines. After any `make dbt-build` while links are live, run `make serve-status` and read the `pages` line.
 
 | Target | What it does |
 |---|---|
-| `make serve-up` | Starts the db and the serve container on 127.0.0.1, applies migrations and sets up `gcw_serve` with a new password. Needs a built warehouse. |
+| `make serve-up` | Starts the db and the serve container on 127.0.0.1, applies migrations and sets up `gcw_serve` with a new password, then checks inside the container that the pages can read their data and record a visit; refused if not. Needs a built warehouse. |
 | `make serve-down` | Stops and removes the serve container. |
-| `make serve-status` | Says whether serve and the tunnel are up, how many links work and when the last usage row was written. |
-| `make invite-links` | Issues a link to each eligible member without one and rewrites `GCW_INVITE_FILE` (member name, member id, chat, link) with every working link whose token it holds. A file written before the `chat` column is read and rewritten with the same links. |
+| `make serve-status` | Says whether serve and the tunnel are up, how many links work, when the last usage row was written and whether the pages can read their data and record a visit (`pages: ok`, `failed`, `unknown` or `down`). |
+| `make invite-links` | Issues a link to each eligible member without one and rewrites `GCW_INVITE_FILE` (member name, member id, chat, link) with every working link whose token it holds. Beside it, `<name>-messages.txt` holds a ready-to-paste message for each link: paste one block's message, write SENT in that block and do not delete it. A rerun keeps your marks and edits. It refuses a messages file it did not write, or one with a link outside a block or two links in one. A file written before the `chat` column is read and rewritten with the same links. |
 | `make revoke-link MEMBER=<id>` | Revokes that member's link; the next `invite-links` issues a new one if they are still eligible. |
 | `make revoke-all` | Revokes every link. |
 | `make tunnel-up` | Publishes the serve port with Tailscale Funnel; refuses without the CLI, a login, Funnel or a running serve container, while the HTTPS address serves something else, or if its status cannot be read. |
 | `make tunnel-down` | Turns the public address off if it serves only this env's serve port; leaves anything else alone. Refuses if the status cannot be read, and fails if the address stays public, as with a Funnel running in a terminal. |
 | `make tunnel-status` | Says whether the serve port is published. |
-| `make go-live` | `serve-up`, `invite-links`, `tunnel-up`, `serve-status`; the first success starts the usage window. `SYNTHETIC=1 TUNNEL=0` runs on this machine only and changes nothing in Tailscale. |
+| `make go-live` | `serve-up`, `invite-links`, `tunnel-up`, `serve-status`; the first success starts the usage window. Stops before the tunnel and the window if the page check in `serve-up` does not pass. `SYNTHETIC=1 TUNNEL=0` runs on this machine only and changes nothing in Tailscale. |
 | `make go-dark` | `revoke-all`, `tunnel-down`, `serve-down`, each tried even if an earlier one fails. With `SYNTHETIC=1` the database is gcw_dev and `tunnel-down` still goes by the port: a Funnel pointing at another env's serve port stays up. |
 | `make usage-summary` | Prints `window start`, `window end` (both UTC), `window: open` or `window: over`, then the D155 counts. It prints while the window is open too; read the counts as final only once it says `over`. |
 | `make reset-window` | Deletes the usage window's stored start, so the next `go-live` sets a new one (D158). Refused once any link other than the owner's has loaded a page; refused requests do not count against it. Changes no link. |
@@ -70,4 +70,4 @@ All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_d
 - `GCW_PUBLIC_URL`: overrides the Tailscale host (`https://….ts.net` or a local `http` address).
 - Write absolute paths: make reads the env file, and `$` is make syntax there.
 
-`consent-prune APPLY=1` also deletes the links and usage rows of members who are no longer eligible. It leaves the invite file alone; the next `invite-links` drops their row. Run `usage-summary` knowing that deleted usage rows are no longer counted.
+`consent-prune APPLY=1` also deletes the links and usage rows of members who are no longer eligible. It leaves the invite file alone; the next `invite-links` drops their row and their block in the messages file. Run `usage-summary` knowing that deleted usage rows are no longer counted.
