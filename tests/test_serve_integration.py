@@ -6,6 +6,7 @@ the external boundaries. The pages are in test_serve_pages_integration.py.
 import csv
 import re
 import stat
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -629,7 +630,10 @@ def test_go_live_then_go_dark_print_fixed_lines_only(
         "last usage event: none",
         "go-live: ok",
     ]
-    assert fakes.compose[0] == ("up", "-d", "--build", "--wait", "serve")
+    assert fakes.compose[:2] == [
+        ("build", "serve"),
+        ("up", "-d", "--no-build", "--wait", "serve"),
+    ]
     invite = (tmp_path / "SENTINELPATH.csv").read_text(encoding="utf-8")
     assert BASE in invite and fakes.password not in invite
     started = served.execute("SELECT started_at FROM serve.go_live")
@@ -667,6 +671,30 @@ def test_go_live_then_go_dark_print_fixed_lines_only(
     secrets_seen = [SENTINEL, "sentinelhost", ".ts.net", str(tmp_path), fakes.password, *tokens]
     for secret in (*secrets_seen, *ELIGIBLE):
         assert secret.lower() not in printed.lower()
+
+
+def test_a_failed_build_leaves_the_running_password_working(
+    served: Warehouse,
+    fakes: Fakes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    password = role.new_password()
+    role.ensure(served.url, password)
+    called: list[str] = []
+
+    def fail_build(*arguments: str, env: dict[str, str] | None = None) -> str:
+        called.append(arguments[0])
+        if arguments[0] == "build":
+            raise subprocess.CalledProcessError(1, "docker", stderr=SENTINEL)
+        return fakes.run_compose(*arguments, env=env)
+
+    monkeypatch.setattr(commands, "_compose", fail_build)
+    assert commands.run_serve_up() == 1
+    assert _lines(capsys) == ["serve-up: failed at build (CalledProcessError)"]
+    assert called == ["build"]
+    with psycopg.connect(make_conninfo(_serve_url(), password=password)) as conn:
+        assert conn.execute("SELECT current_user").fetchone() == ("gcw_serve",)
 
 
 def test_a_failed_tunnel_starts_no_window(
@@ -843,6 +871,9 @@ def test_usage_summary_counts_a_planted_log(
 
     assert commands.run_usage_summary() == 0
     assert _lines(capsys) == [
+        "window start: 2026-03-01T12:00:00Z",
+        "window end: 2026-03-15T12:00:00Z",
+        "window: over",
         "links issued: 4",  # six made, the owner's two left out
         "active members, total: 3",  # Ana, Bo, Cy
         "active members, days 1-7: 2",  # Ana, Bo
@@ -852,6 +883,17 @@ def test_usage_summary_counts_a_planted_log(
         "refused requests: 2",
         "usage-summary: ok",
     ]
+
+
+@pytest.mark.parametrize(("age", "state"), [(0, "open"), (14, "over")])
+def test_usage_summary_says_whether_the_window_is_over(
+    served: Warehouse, fakes: Fakes, capsys: pytest.CaptureFixture[str], age: int, state: str
+) -> None:
+    served.execute(
+        "INSERT INTO serve.go_live (started_at) VALUES (now() - make_interval(days => %s))", age
+    )
+    assert commands.run_usage_summary() == 0
+    assert f"window: {state}" in _lines(capsys)
 
 
 # --- reset-window (D158) --------------------------------------------------------------------------

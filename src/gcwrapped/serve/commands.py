@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 
 from gcwrapped import docker
@@ -92,7 +92,8 @@ SHAPES = (
     r"(active members, total|active members, days 1-7|active members, days 8-14"
     r"|page loads, activity|page loads, wrapped|refused requests): \d+",
     r"usage rows of members: \d+",
-    r"window: (reset|not started)",
+    r"window: (reset|not started|open|over)",
+    r"window (start|end): \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",
 )
 
 
@@ -213,6 +214,10 @@ def _require_serving() -> None:
 def _serve_up(run: Run, url: str) -> None:
     _port()
     _require_own_port(url)
+    # Built before the password changes: the running container keeps the old one and connects anew
+    # for every page load, so from `ensure` until `up` replaces it every page fails.
+    run.step = "build"
+    _compose("build", SERVICE)
     run.step = "docker"
     docker.start_database()
     run.step = "migrate"
@@ -222,8 +227,9 @@ def _serve_up(run: Run, url: str) -> None:
     role.ensure(url, password)
     run.step = "docker"
     # The password reaches the container through compose's environment and is stored in no file.
+    # No second build here: it could fail on the network after the password has changed.
     _compose(
-        "up", "-d", "--build", "--wait", SERVICE,
+        "up", "-d", "--no-build", "--wait", SERVICE,
         env={**os.environ, "GCW_SERVE_PASSWORD": password},
     )  # fmt: skip
 
@@ -240,6 +246,10 @@ def _invite(run: Run, url: str, path: Path, base_url: str) -> None:
     )
 
 
+def _utc(at: datetime) -> str:
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _status(run: Run, url: str) -> None:
     run.step = "docker"
     up = serving()
@@ -254,7 +264,7 @@ def _status(run: Run, url: str) -> None:
     with suppress(Exception):  # a stopped database must not hide whether the tunnel is up
         count, at = links.status(url)
         active = str(count)
-        last = "none" if at is None else at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        last = "none" if at is None else _utc(at)
     emit(
         f"serve: {'up' if up else 'down'}",
         f"tunnel: {tunnelled}",
@@ -454,12 +464,16 @@ def run_usage_summary(synthetic: bool = False) -> int:
         docker.start_database()
         run.step = "usage"
         try:
-            counted = usage.read(url, owner)
+            read = usage.read(url, owner)
         except usage.UnknownOwner:
             raise Refusal(UNKNOWN_OWNER) from None
         except usage.NoWindow:
             raise Refusal(NO_WINDOW) from None
+        counted = read.summary
         emit(
+            f"window start: {_utc(read.start)}",
+            f"window end: {_utc(read.end)}",
+            f"window: {'over' if read.over else 'open'}",
             f"links issued: {counted.links_issued}",
             f"active members, total: {counted.active_total}",
             f"active members, days 1-7: {counted.active_first_week}",

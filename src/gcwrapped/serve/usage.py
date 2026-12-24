@@ -1,4 +1,5 @@
-"""`make usage-summary` (the D155 counts, and no other) and `make reset-window` (D158).
+"""`make usage-summary` (the D155 counts and no other, with the window's dates and state) and
+`make reset-window` (D158).
 
 - The window is 14 days from the first successful go-live, or the first one after a reset-window;
   days 1-7 are its first seven 24-hour periods, days 8-14 the other seven. Nothing outside it is
@@ -11,7 +12,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 
@@ -88,14 +89,26 @@ def _links(conn: psycopg.Connection, owner_member: str) -> tuple[str, list[Link]
     ]
 
 
-def read(url: str, owner_member: str) -> Summary:
+@dataclass(frozen=True)
+class Read:
+    summary: Summary
+    start: datetime
+    end: datetime
+    over: bool  # by the database's clock, which also sets the time of every usage row
+
+
+def read(url: str, owner_member: str) -> Read:
     with psycopg.connect(url) as conn:
         owner, links = _links(conn, owner_member)
         window = conn.execute("SELECT started_at FROM serve.go_live").fetchone()
         if window is None:
             raise NoWindow
+        start: datetime = window[0]
+        end = start.astimezone(UTC) + WINDOW  # in UTC, so a clock change cannot move it
+        over = conn.execute("SELECT now() >= %s", (end,)).fetchone()
+        assert over is not None
         events = [Event(*row) for row in conn.execute("SELECT link_id, page, at FROM serve.usage")]
-    return summarize(window[0], owner, links, events)
+    return Read(summarize(start, owner, links, events), start, end, over[0])
 
 
 @dataclass(frozen=True)

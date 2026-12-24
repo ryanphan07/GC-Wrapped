@@ -73,7 +73,7 @@ _SERVE_TARGETS = {
     "tunnel-status": "whether the serve port is published",
     "go-live": "serve-up, invite-links, tunnel-up, serve-status",
     "go-dark": "revoke-all, tunnel-down, serve-down",
-    "usage-summary": "the D155 usage counts and nothing else",
+    "usage-summary": "the D155 usage counts, and the window's dates and state",
     "reset-window": "forget the usage window's start, unless a member has used a link (D158)",
 }
 
