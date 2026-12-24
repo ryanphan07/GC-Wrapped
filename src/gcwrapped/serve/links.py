@@ -36,10 +36,11 @@ MESSAGE = (
     "Here's your GC Wrapped for {chat}:\n"
     "{link}\n"
     "It's private to you, so please don't forward it. The link at the bottom of the page shows the "
-    "whole chat's stats. Topics and mood are a small AI model's guesses. If the page ever asks you "
-    "to open your link again, tap it here. It runs on my laptop, so if it doesn't load, try again "
-    "later. Want out? Tell me: your page stops working and what was worked out from your messages "
-    "gets deleted."
+    "chat's stats, counting only people who said yes. Topics and mood are a small AI model's "
+    "guesses. If the page ever asks you to open your link again, tap it here. It runs on my "
+    "laptop, so if it doesn't load, try again later. Want out? Tell me: your page "
+    "stops working, and your messages and what was worked out from them get deleted "
+    "from the app's database."
 )
 UNTITLED_CHAT = "our group chat"
 _HEADING = re.compile(r"^(?=### .* \| )", re.MULTILINE)

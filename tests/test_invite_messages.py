@@ -89,6 +89,47 @@ def test_a_mark_and_an_edit_survive_a_rerun(served: Warehouse, path: Path, base:
     assert messages.read_text(encoding="utf-8") == text.replace(BASE, base)
 
 
+def test_the_message_is_true_about_the_stats_and_about_deletion() -> None:
+    message = links.MESSAGE.format(chat="a chat", link=f"{BASE}/?k={'a' * 43}")
+
+    assert (
+        "The link at the bottom of the page shows the chat's stats, "
+        "counting only people who said yes."
+    ) in message
+    assert (
+        "Want out? Tell me: your page stops working, and your messages and what was worked out "
+        "from them get deleted from the app's database."
+    ) in message
+    assert "whole chat" not in message
+    assert message.count("https://") == 1
+
+
+def test_old_blocks_stay_until_the_messages_file_is_moved(served: Warehouse, path: Path) -> None:
+    messages = _messages(path)
+    new = messages.read_text(encoding="utf-8")
+    old = new.replace(
+        "chat's stats, counting only people who said yes.", "whole chat's stats."
+    ).replace(
+        "your page stops working, and your messages and what was worked out from them get "
+        "deleted from the app's database.",
+        "your page stops working and what was worked out from your messages gets deleted.",
+    )
+    old = old.replace(f"### {CY} |", f"### SENT {CY} |")
+    assert old.count("whole chat") == old.count("gets deleted.") == 6
+    messages.write_text(old, encoding="utf-8")
+    tokens = _tokens(path)
+
+    links.invite(served.url, BASE, path)
+
+    assert messages.read_text(encoding="utf-8") == old
+
+    messages.unlink()
+    links.invite(served.url, BASE, path)
+
+    assert messages.read_text(encoding="utf-8") == new
+    assert _tokens(path) == tokens
+
+
 def test_a_reissued_link_gets_a_fresh_block(served: Warehouse, path: Path) -> None:
     messages = _messages(path)
     cy = member_key("222", CY)
