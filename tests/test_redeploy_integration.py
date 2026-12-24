@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from gcwrapped import real_ingest
+from gcwrapped import consent_coverage, real_ingest
 from gcwrapped.serve import commands, redeploy
 from serve_support import ANA, T1, Warehouse, member_key, served
 from test_serve_integration import Fakes, _usage, fakes, host
@@ -33,6 +33,9 @@ def redeploying(
         show("rows inserted: 0")
         return 0
 
+    # its default database start is bound when the module loads, so the `host` stub misses it
+    coverage = consent_coverage.run
+    monkeypatch.setattr(consent_coverage, "run", lambda: coverage(start_db=lambda: None))
     monkeypatch.setattr(real_ingest, "run", ingest)
     monkeypatch.setattr(real_ingest, "check_guards", lambda env_file: None)
     monkeypatch.setattr(redeploy, "_check_checkout", lambda: ([], True))
