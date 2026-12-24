@@ -53,6 +53,11 @@ UNKNOWN_OWNER = "GCW_OWNER_MEMBER matches no member"
 NO_WINDOW = "no go-live has started the usage window"
 SHARED_PORT = "real data needs its own GCW_SERVE_PORT, not the dev default"
 MEMBERS_USED = "a member has already used a link, so the window stays"
+# Not a refusal: go-live says it and still succeeds, as a redeploy after the window is legitimate.
+NOT_COUNTED = (
+    "page loads are not counted: the window is over "
+    "(make reset-window, then make go-live, if no link has been used)"
+)
 REASONS = (
     MEMBERS_USED,
     SHARED_PORT,
@@ -95,8 +100,9 @@ SHAPES = (
     r"(active members, total|active members, days 1-7|active members, days 8-14"
     r"|page loads, activity|page loads, wrapped|refused requests): \d+",
     r"usage rows of members: \d+",
-    r"window: (reset|not started|open|over)",
+    r"window: (reset|not started|open|over|unknown)",
     r"window (start|end): \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",
+    re.escape(NOT_COUNTED),
 )
 
 
@@ -268,7 +274,18 @@ def _utc(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _status(run: Run, url: str) -> None:
+def _window_lines(window: usage.Window | None) -> tuple[str, ...]:
+    if window is None:
+        return ("window: not started",)
+    return (
+        f"window start: {_utc(window.start)}",
+        f"window end: {_utc(window.end)}",
+        f"window: {'over' if window.over else 'open'}",
+    )
+
+
+def _status(run: Run, url: str) -> bool:
+    """Prints the status lines; True if they say the usage window is over."""
     run.step = "docker"
     up = serving()
     run.step = "tunnel"
@@ -283,6 +300,9 @@ def _status(run: Run, url: str) -> None:
         count, at = links.status(url)
         active = str(count)
         last = "none" if at is None else _utc(at)
+    window_lines: tuple[str, ...] = ("window: unknown",)
+    with suppress(Exception):  # its own block: a failure here keeps the link count, and the reverse
+        window_lines = _window_lines(usage.window(url))
     run.step = "page check"
     pages = _pages() if up else "down"
     emit(
@@ -290,8 +310,10 @@ def _status(run: Run, url: str) -> None:
         f"tunnel: {tunnelled}",
         f"links active: {active}",
         f"last usage event: {last}",
+        *window_lines,
         f"pages: {pages}",
     )
+    return "window: over" in window_lines
 
 
 def _revoke(run: Run, url: str, member: str | None = None) -> int:
@@ -338,7 +360,10 @@ def run_serve_down() -> int:
 
 
 def run_serve_status(synthetic: bool = False) -> int:
-    return _execute("serve-status", lambda run: _status(run, _database(synthetic)))
+    def body(run: Run) -> None:
+        _status(run, _database(synthetic))
+
+    return _execute("serve-status", body)
 
 
 def run_invite_links(synthetic: bool = False) -> int:
@@ -417,7 +442,8 @@ def run_go_live(synthetic: bool = False, use_tunnel: bool = True) -> int:
             emit("tunnel: skipped (TUNNEL=0)")
         run.step = "usage window"
         links.start_window(url)
-        _status(run, url)
+        if _status(run, url):
+            emit(NOT_COUNTED)
 
     return _execute("go-live", body)
 
@@ -492,9 +518,7 @@ def run_usage_summary(synthetic: bool = False) -> int:
             raise Refusal(NO_WINDOW) from None
         counted = read.summary
         emit(
-            f"window start: {_utc(read.start)}",
-            f"window end: {_utc(read.end)}",
-            f"window: {'over' if read.over else 'open'}",
+            *_window_lines(usage.Window(read.start, read.end, read.over)),
             f"links issued: {counted.links_issued}",
             f"active members, total: {counted.active_total}",
             f"active members, days 1-7: {counted.active_first_week}",
