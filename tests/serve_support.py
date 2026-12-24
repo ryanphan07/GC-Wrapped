@@ -27,7 +27,7 @@ OWNER = "SENTINELOWNER Olu"
 ANA = "SENTINELANA Ana"
 BO = "=SENTINELBO Bo"  # reads as a formula in a spreadsheet
 CY = "SENTINELCY Cy"
-LEE = "SENTINELLEE Lee"  # consent local: counted, never named
+LEE = "SENTINELLEE Lee"  # consent local: in no serve count
 NIA = "SENTINELNIA Nia"  # no
 ZED = "SENTINELZED Zed"  # blank
 # (thread, sender, consent, messages)
@@ -134,8 +134,8 @@ def _plant(conn: psycopg.Connection) -> None:
             )
     reactions = (
         ("m1-0", BO, "👍"),  # Bo on Ana's message
-        ("m1-1", LEE, "🔥"),  # Others on Ana's
-        ("m3-0", ANA, "😂"),  # Ana on Others'
+        ("m1-1", LEE, "🔥"),  # local on Ana's: never counted
+        ("m3-0", ANA, "😂"),  # on a local sender's message: never counted
         ("m1-2", NIA, "💀"),  # a declined sender's reaction: never counted
         ("m4-0", ANA, "💀"),  # on a declined sender's message: never counted
     )

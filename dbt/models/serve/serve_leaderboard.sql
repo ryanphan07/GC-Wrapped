@@ -1,6 +1,6 @@
--- agg_member_activity's leaderboard, grouped by who may be named: one row per consent-yes member,
--- one "Others" row for the thread's other counted senders (D154). Reactions count as there (D128):
--- not on one's own message, and only between two counted senders.
+-- agg_member_activity's leaderboard over serve mode's counted messages: one row per consent-yes
+-- member (the "Others" grouping is empty, since no other sender is counted). Reactions count as in
+-- D128: not on one's own message, and only between two counted senders.
 with counted as (
 
     select * from {{ ref('serve_counted_messages') }}

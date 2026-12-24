@@ -10,13 +10,13 @@ sources:
 models:
   - name: serve_counted_messages
     description: >
-      The messages serve mode may count (local_ok, D128), with the name each sender may be shown
-      under (their own only while consent is yes, D154). No grant, no message text.
+      The messages serve mode may count: those of senders whose consent is yes. No grant, no message
+      text.
     columns:
       - name: message_key
         data_tests: [unique, not_null]
       - name: member_group
-        description: The member key if the sender may be named, else empty (all of "Others").
+        description: The sender's member key (every counted sender may be named).
         data_tests: [not_null]
 
   - name: serve_thread
@@ -45,8 +45,8 @@ models:
 
   - name: serve_leaderboard
     description: >
-      One row per thread and member whose consent is yes, plus one "Others" row per thread for the
-      other counted senders.
+      One row per thread and member whose consent is yes. No other sender is counted, so it has no
+      "Others" row.
     columns:
       - name: thread_id
         data_tests: [not_null]
@@ -55,8 +55,8 @@ models:
 
   - name: serve_wrapped
     description: >
-      mart_member_wrapped for members whose consent is yes. A row here is what makes a member
-      eligible for an invite link.
+      mart_member_wrapped for members whose consent is yes, thread_share taken over those members
+      only. A row here is what makes a member eligible for an invite link.
     columns:
       - name: member_key
         data_tests: [unique, not_null]
