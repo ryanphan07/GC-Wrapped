@@ -1,4 +1,5 @@
-"""The labeled link between serve mode's two pages, for phones, where the sidebar is closed.
+"""The labeled link between serve mode's two pages, the only way between them: the page list is
+hidden.
 
 Streamlit is in the dashboard dependency group (`make sync`), which the unit-test job lacks.
 """
@@ -10,6 +11,7 @@ import pytest
 
 pytest.importorskip("streamlit")
 
+import streamlit
 from streamlit.testing.v1 import AppTest
 
 from gcwrapped.serve import links, session
@@ -81,6 +83,21 @@ def test_each_page_links_to_the_other(token: str) -> None:
     app = app.switch_page(WRAPPED).run()
     assert app.title[0].value == "Wrapped" and _links(app) == [TO_ACTIVITY]
     assert _icons(app) == [FORWARD] and _bordered(app) == [[TO_ACTIVITY[0]]]
+
+
+def test_the_page_list_is_hidden(token: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+    real = streamlit.navigation
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(streamlit, "navigation", record)
+    app = _open(token)
+    assert seen.get("position") == "hidden"
+    assert app.title[0].value == "Wrapped"
+    assert [link.proto.query_string for link in app.get("page_link")] == [f"k={token}"]
 
 
 @pytest.mark.parametrize("bad", [None, "x" * 43])
