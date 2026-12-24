@@ -460,6 +460,18 @@ jobs:
           grep -qx "go-dark: ok" godark.log
           test "$(docker compose --env-file "$ENV_FILE" exec -T db psql -U gcw -d gcw_dev -tA -c 'SELECT count(*) FROM serve.serve_links')" -eq 0
           test -z "$(serve ps --status running --services | grep -x serve || true)"
+      # The redeploy as one command, on the warehouse and ledger above, its questions answered yes
+      # through the pipe: every step, then dark again. No member has loaded a page, so the window
+      # the step above started is replaced by a new one.
+      - name: Redeploy (synthetic, no tunnel)
+        run: |
+          printf 'y\ny\n' | make redeploy ENV_FILE="$ENV_FILE" SYNTHETIC=1 TUNNEL=0 2>&1 | tee redeploy.log; test "${PIPESTATUS[1]}" -eq 0
+          grep -qx "step 5 of 5: check" redeploy.log
+          grep -qE "^window: new, ends " redeploy.log
+          grep -qx "redeploy: ok" redeploy.log
+          if grep -qi sentinel redeploy.log; then echo "sentinel string in redeploy output"; exit 1; fi
+          make go-dark ENV_FILE="$ENV_FILE" SYNTHETIC=1 2>&1 | tee godark2.log; test "${PIPESTATUS[0]}" -eq 0
+          grep -qx "go-dark: ok" godark2.log
       - name: Compose logs on failure
         if: failure()
         run: docker compose --env-file "$ENV_FILE" --profile serve logs --no-color --tail=80 db dashboard serve

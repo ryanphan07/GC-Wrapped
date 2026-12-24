@@ -38,6 +38,18 @@ CASES: list[tuple[str, str, str, dict[str, object]]] = [
         "run_tag_compare",
         {"a_id": "x", "b_id": "y", "synthetic": True},
     ),
+    (
+        "redeploy",
+        "gcwrapped.serve.redeploy",
+        "run",
+        {"synthetic": False, "use_tunnel": True, "start": "consent-coverage"},
+    ),
+    (
+        "redeploy --synthetic --no-tunnel --from go-live",
+        "gcwrapped.serve.redeploy",
+        "run",
+        {"synthetic": True, "use_tunnel": False, "start": "go-live"},
+    ),
     ("tag-promote --model m", TAGGING, "run_tag_promote", {"model_id": "m"}),
     ("llm-model --model m", TAGGING, "run_llm_model", {"model_id": "m"}),
     (
