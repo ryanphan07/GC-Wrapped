@@ -23,6 +23,7 @@ from ask_permissions import assert_reads_only_the_listed_relations, assert_write
 from gcwrapped.config import get_dashboard_settings
 from gcwrapped.dashboard import ask, ask_role, queries
 from gcwrapped.db import database_url
+from gcwrapped.load import member_key_sql
 from gcwrapped.serve import role as serve_role
 from synthetic.instagram import SYNTHETIC_THREAD_IDS, THREADS
 from test_serve_integration import ALLOWED_COLUMNS
@@ -425,3 +426,12 @@ def test_the_built_serving_views_have_the_allowed_columns_and_no_message_text(
             str(conn.execute(f"SELECT * FROM serve.{view}").fetchall()) for view in serve_role.VIEWS
         )
     assert not [1 for (text,) in texts if text in shown]
+
+
+def test_purge_member_computes_the_warehouse_member_key() -> None:
+    differs = f"member_key <> {member_key_sql('thread_id', 'member_name')}"
+    with psycopg.connect(database_url()) as conn:
+        row = conn.execute(
+            f"SELECT count(*), count(*) FILTER (WHERE {differs}) FROM analytics.dim_members"
+        ).fetchone()
+    assert row is not None and row[0] > 0 and row[1] == 0

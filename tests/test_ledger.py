@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from gcwrapped import ledger
+from gcwrapped import docker, ledger, purge_member
 from gcwrapped.cli import main
 from gcwrapped.config import get_database_settings, get_settings
 from gcwrapped.ledger import HEADER, LedgerRow, check_ledger, merge, write_ledger
@@ -823,8 +823,8 @@ def test_cli_subcommands_call_the_matching_runner(
 ) -> None:
     seen: list[str] = []
 
-    def fake(name: str) -> Callable[[], int]:
-        def run() -> int:
+    def fake(name: str) -> Callable[..., int]:
+        def run(start_db: Callable[[], None] | None = None) -> int:
             seen.append(name)
             return 0
 
@@ -857,6 +857,9 @@ def test_consent_load_no_start_skips_the_database_start(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(ledger, "run_load", fake_run_load)
     monkeypatch.setattr(ledger, "start_database", lambda: pytest.fail("docker was started"))
+    monkeypatch.setattr(docker, "start_database", lambda: pytest.fail("docker was started"))
+    # The purged-member check needs a database: it is covered in test_purge_member*.py.
+    monkeypatch.setattr(purge_member, "ledger_restores_a_purged_member", lambda: False)
 
     assert main(["consent-load", "--no-start"]) == 0
     assert len(starts) == 1 and starts[0] is not None

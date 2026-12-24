@@ -78,6 +78,7 @@ ALLOWED_LINE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         rf"rows parsed: {_NUM}",
         rf"rows inserted: {_NUM}",
         rf"duplicates skipped: {_NUM}",
+        rf"rows left out \(purged members\): {_NUM}",
         rf"elapsed seconds: {_SECONDS}",
         rf"load id: {_NUM}",
         rf"status: {_STATUS}",

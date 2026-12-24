@@ -79,6 +79,36 @@ ON CONFLICT (message_key) DO NOTHING
 """
 
 
+def member_key_sql(thread: str, name: str) -> str:
+    """The warehouse's member_key as SQL: what dbt/macros/member_key.sql (dbt_utils) computes.
+    Both arguments are column names or placeholders written in this package, never input."""
+    return f"md5({thread} || '-' || {name})"
+
+
+# Conflicts with the lock purge-member holds, so a load that starts during a purge waits and then
+# reads the committed list of purged members.
+_LOCK = "LOCK TABLE raw.messages IN ROW EXCLUSIVE MODE"
+_REACTOR_PURGED = (
+    "EXISTS (SELECT 1 FROM raw.purged_members AS p "
+    f"WHERE p.member_key = {member_key_sql('s.thread_id', "(e.reaction ->> 'actor')")})"
+)
+_DROP_PURGED = f"""
+DELETE FROM staging_messages
+WHERE {member_key_sql("thread_id", "sender_name")} IN (SELECT member_key FROM raw.purged_members)
+"""
+_SCRUB_PURGED = f"""
+UPDATE staging_messages AS s
+SET reactions = coalesce(
+    (SELECT jsonb_agg(e.reaction ORDER BY e.n)
+     FROM jsonb_array_elements(s.reactions) WITH ORDINALITY AS e(reaction, n)
+     WHERE NOT {_REACTOR_PURGED}),
+    '[]'::jsonb)
+WHERE EXISTS (
+    SELECT 1 FROM jsonb_array_elements(s.reactions) AS e(reaction) WHERE {_REACTOR_PURGED}
+)
+"""
+
+
 class LoadError(Exception):
     """A load failed. Carries the cause's class name, row index and field name; never any value.
 
@@ -121,11 +151,12 @@ class LoadResult:
     load_id: int
     rows_parsed: int
     rows_inserted: int
+    rows_purged: int = 0  # left out: their sender is in raw.purged_members
 
     @property
     def duplicates_skipped(self) -> int:
         """Parsed rows that were already in raw.messages."""
-        return self.rows_parsed - self.rows_inserted
+        return self.rows_parsed - self.rows_inserted - self.rows_purged
 
 
 def reactions_json(reactions: Sequence[Reaction]) -> str:
@@ -160,8 +191,8 @@ def _start_run(conn: psycopg.Connection[Any], roots_count: int) -> int:
 
 def _copy_and_merge(
     conn: psycopg.Connection[Any], load_id: int, messages: Iterable[ParsedMessage]
-) -> tuple[int, int]:
-    """Stage, merge. Returns (rows_parsed, rows_inserted). Runs inside the caller's transaction.
+) -> tuple[int, int, int]:
+    """Stage, merge. Returns (parsed, inserted, purged). Runs inside the caller's transaction.
 
     Raises LoadError only. The per-row try sits inside the COPY block on purpose: when an exception
     leaves `cur.copy`, psycopg sends its text to the server as the reason the COPY was cancelled,
@@ -178,13 +209,17 @@ def _copy_and_merge(
                         parsed += 1
                 except Exception as exc:
                     raise _scrub(exc, parsed) from None
+            cur.execute(_LOCK)
+            cur.execute(_DROP_PURGED)
+            purged = cur.rowcount
+            cur.execute(_SCRUB_PURGED)
             cur.execute(_MERGE, (load_id,))
             inserted = cur.rowcount
     except LoadError:
         raise
     except Exception as exc:  # COPY flush or merge: server errors can quote the failing row
         raise _scrub(exc, None) from None
-    return parsed, inserted
+    return parsed, inserted, purged
 
 
 # finished_at uses clock_timestamp(), not now(): now() is the START of the current transaction, and
@@ -215,7 +250,7 @@ def load_messages(
         load_id = _start_run(conn, roots_count)
         try:
             with conn.transaction():
-                parsed, inserted = _copy_and_merge(conn, load_id, messages)
+                parsed, inserted, purged = _copy_and_merge(conn, load_id, messages)
                 conn.execute(
                     "UPDATE raw.load_runs SET status = 'succeeded', "
                     "finished_at = clock_timestamp(), "
@@ -225,12 +260,16 @@ def load_messages(
         except BaseException as exc:  # includes KeyboardInterrupt, so no run is left 'running'
             _mark_failed(database_url, load_id, exc)
             raise
-    result = LoadResult(load_id=load_id, rows_parsed=parsed, rows_inserted=inserted)
+    result = LoadResult(
+        load_id=load_id, rows_parsed=parsed, rows_inserted=inserted, rows_purged=purged
+    )
     logger.info(
-        "load succeeded load_id=%s rows_parsed=%s rows_inserted=%s duplicates_skipped=%s",
+        "load succeeded load_id=%s rows_parsed=%s rows_inserted=%s duplicates_skipped=%s "
+        "rows_purged=%s",
         load_id,
         parsed,
         inserted,
         result.duplicates_skipped,
+        purged,
     )
     return result
