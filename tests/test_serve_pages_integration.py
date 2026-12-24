@@ -279,6 +279,35 @@ def test_a_long_chat_is_charted_by_month(
         assert sum(counts[:2]) == 13 and counts[2:-1] == [0] * 88
 
 
+def _has_key(node: Any, key: str) -> bool:
+    if isinstance(node, dict):
+        return key in node or any(_has_key(value, key) for value in node.values())
+    return isinstance(node, list) and any(_has_key(value, key) for value in node)
+
+
+@pytest.mark.parametrize(
+    ("days", "titles"),
+    [(90, ["date", "hour of day"]), (91, ["month", "hour of day"])],
+)
+def test_no_chart_can_be_dragged_or_zoomed(
+    served: Warehouse, tokens: dict[str, str], days: int, titles: list[str]
+) -> None:
+    served.execute(
+        "UPDATE analytics.fct_messages SET sent_at_local = "
+        "timestamp '2026-01-05 09:00' + %s * interval '1 day' WHERE message_key = 'm1-0'",
+        days,
+    )
+    app = _page(_open(tokens[ANA1]), ACTIVITY)
+    charts = [e for e in _elements(app.main) if e.type == "vega_lite_chart"]
+    specs = [json.loads(chart.proto.spec) for chart in charts]
+    for chart, spec in zip(charts, specs, strict=True):
+        # a selection bound to the scales is what pans on drag and zooms on the wheel
+        assert '"bind"' not in chart.proto.spec and not _has_key(spec, "params")
+        assert spec["mark"]["tooltip"] is True
+    assert [spec["encoding"]["x"]["title"] for spec in specs] == titles
+    assert [spec["encoding"]["y"]["title"] for spec in specs] == ["messages"] * 2
+
+
 def test_the_other_thread_is_another_link(served: Warehouse, tokens: dict[str, str]) -> None:
     app = _page(_open(tokens[CY2]), ACTIVITY)
     assert _names(app) == [CY, ANA, OWNER]

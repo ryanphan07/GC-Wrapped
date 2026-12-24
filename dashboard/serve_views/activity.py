@@ -40,6 +40,24 @@ def _member_lines(row: dict[str, Any]) -> str:
     )
 
 
+def _chart(data: pd.DataFrame, mark: str, x: str, x_type: str, x_title: str) -> None:
+    # Not the built-in bar and line charts: they pan on drag, so a scrolling thumb moves the axes.
+    count = {"field": "messages", "type": "quantitative", "title": "messages"}
+    x_axis: dict[str, Any] = {"grid": False}
+    if x_type == "quantitative":
+        x_axis["tickMinStep"] = 1
+    spec: dict[str, Any] = {
+        "mark": {"type": mark, "tooltip": True},
+        "encoding": {
+            "x": {"field": x, "type": x_type, "title": x_title, "axis": x_axis},
+            "y": {**count, "axis": {"tickMinStep": 1}},
+        },
+    }
+    if mark == "line":
+        spec["mark"]["point"] = "transparent"  # a day can be tapped without drawing dots
+    st.vega_lite_chart(data, spec, width="stretch", height=300)
+
+
 served = session.load("serve_thread", "serve_daily", "serve_hours", "serve_leaderboard")
 st.title("Activity")
 session.chat_name(served)
@@ -57,20 +75,21 @@ if (daily["activity_date"].max() - daily["activity_date"].min()).days > DAILY_DA
     st.subheader("Messages per month")
     # resample keeps a month without messages as a zero.
     monthly = daily.resample("MS", on="activity_date")["messages"].sum().reset_index()
-    st.bar_chart(monthly, x="activity_date", y="messages", x_label="month")
+    _chart(monthly, "bar", "activity_date", "temporal", "month")
 else:
     st.subheader("Messages per day")
     # resample keeps a day without messages as a zero.
     daily = daily.resample("D", on="activity_date")["messages"].sum().reset_index()
-    st.line_chart(daily, x="activity_date", y="messages", x_label="date")
+    _chart(daily, "line", "activity_date", "temporal", "date")
 
 st.subheader("Messages by hour of day")
 by_hour = {row["hour_of_day"]: row["messages"] for row in served.rows["serve_hours"]}
-st.bar_chart(
+_chart(
     pd.DataFrame({"hour_of_day": range(24), "messages": [by_hour.get(h, 0) for h in range(24)]}),
-    x="hour_of_day",
-    y="messages",
-    x_label="hour of day",
+    "bar",
+    "hour_of_day",
+    "quantitative",
+    "hour of day",
 )
 
 # Last, because it grows with the chat: one card per member, most messages first, Others at the end.
