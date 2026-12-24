@@ -31,7 +31,8 @@ def test_a_failed_replace_commits_no_link_and_keeps_the_old_file(
         "(SELECT member_key FROM serve.serve_wrapped WHERE thread_id = %s)",
         T2,
     )
-    before, issued = path.read_bytes(), _links(served)
+    messages = tmp_path / "invite-messages.txt"
+    before, issued = (path.read_bytes(), messages.read_bytes()), _links(served)
 
     def fail(*_args: object) -> NoReturn:
         raise OSError
@@ -41,8 +42,8 @@ def test_a_failed_replace_commits_no_link_and_keeps_the_old_file(
         links.invite(served.url, BASE, path)
 
     assert _links(served) == issued
-    assert path.read_bytes() == before
-    assert list(tmp_path.iterdir()) == [path]
+    assert (path.read_bytes(), messages.read_bytes()) == before
+    assert sorted(tmp_path.iterdir()) == sorted([path, messages])
 
 
 def test_a_file_that_cannot_be_decoded_is_left_alone(served: Warehouse, tmp_path: Path) -> None:
