@@ -8,6 +8,7 @@ For a later session to fold into STATUS.md, decisions.md, docs/golive.md, CLAUDE
 - serve/redeploy.py (new): `make redeploy` / `gcw redeploy`: preflight, five steps, a fixed-shape summary.
 - cli.py, Makefile: the `redeploy` command and target (`SYNTHETIC=1`, `TUNNEL=0`, `FROM=<step>`).
 - ci.yml: a redeploy step after the serve-mode step, in the same job.
+- CI fix: the two tests in tests/test_redeploy_integration.py started the real dev database through consent-coverage, which CI's integration job cannot do; they now stub that start.
 - tests/test_redeploy.py, tests/test_redeploy_integration.py (new), tests/test_cli_dispatch.py.
 
 ### Deviations from brief
