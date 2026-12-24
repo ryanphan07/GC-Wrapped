@@ -383,8 +383,8 @@ def test_the_wrapped_page_shows_one_card_for_the_picked_member(
     assert not at.exception and not at.error
     (picker,) = at.selectbox
     assert picker.options == ["SynthAna", "SynthBo"]  # only members in the mart
-    assert _card(at)[:2] == ["SynthAna", "Messages sent: 1,234"]
-    assert "Most active: Tuesdays at 10 pm" in _card(at)
+    assert _card(at)[:2] == ["SynthAna", "Messages typed: 1,234"]
+    assert {"Busiest day: Tuesdays", "Busiest hour: 10 pm"} <= set(_card(at))
     assert "Typical reply time: 3 minutes" in _card(at)
     assert wrapped.CARD_NOTE in [c.value for c in at.caption]
 
@@ -393,7 +393,7 @@ def test_the_wrapped_page_shows_one_card_for_the_picked_member(
     assert shown[0] == "SynthBo" and "SynthAna" not in shown
     assert "Typical reply time: no replies yet" in shown
     assert "Top topics: not tagged yet" in shown and "Mood: not tagged yet" in shown
-    assert "Most active: Sundays at 12 am" in shown
+    assert {"Busiest day: Sundays", "Busiest hour: 12 am"} <= set(shown)
 
 
 def test_the_wrapped_page_is_not_cached(profiles: psycopg.Connection) -> None:
@@ -422,4 +422,4 @@ def test_the_query_names_every_card_column(profiles: psycopg.Connection, clean_d
     _insert_profiles(profiles)
     frame = queries.wrapped_profiles(clean_db)
     assert tuple(frame.columns) == queries.WRAPPED_COLUMNS
-    assert wrapped.card_lines(frame.to_dict("records")[1])[3].endswith("no replies yet")
+    assert wrapped.card_lines(frame.to_dict("records")[1])[4].endswith("no replies yet")

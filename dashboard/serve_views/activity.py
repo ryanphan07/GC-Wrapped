@@ -60,6 +60,8 @@ if (daily["activity_date"].max() - daily["activity_date"].min()).days > DAILY_DA
     st.bar_chart(monthly, x="activity_date", y="messages", x_label="month")
 else:
     st.subheader("Messages per day")
+    # resample keeps a day without messages as a zero.
+    daily = daily.resample("D", on="activity_date")["messages"].sum().reset_index()
     st.line_chart(daily, x="activity_date", y="messages", x_label="date")
 
 st.subheader("Messages by hour of day")
