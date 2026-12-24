@@ -32,7 +32,7 @@ from gcwrapped.labeling.schema import SENTIMENTS, TOPICS
 from gcwrapped.labeling.source import EligibleIndex
 from gcwrapped.ledger import REPO_ROOT
 from gcwrapped.tagging import scoring
-from gcwrapped.tagging.provider import TagFailure, TagProvider
+from gcwrapped.tagging.provider import TagFailure, TagProvider, TagTimeout, TimeoutStreak
 from gcwrapped.tagging.runner import tag_message
 
 PREDICTIONS_DIR = "predictions"
@@ -111,17 +111,25 @@ def run_model(
 ) -> list[PredictionRow]:
     """Tag each message with the production prompt and client; time each one. Stores nothing.
 
-    A TagFailure becomes a row with no labels. ProviderUnavailable propagates: the run is void.
+    A TagFailure becomes a row with no labels. ProviderUnavailable propagates, ServerNotResponding
+    after too many timeouts in a row included: the run is void.
     """
     rows: list[PredictionRow] = []
+    streak = TimeoutStreak()
     for message_id in message_ids:
         began = time.perf_counter()
         try:
             tag = tag_message(provider, index, index.get(message_id))
             topic: str | None = tag.topic
             sentiment: str | None = tag.sentiment
+        except TagTimeout:
+            topic = sentiment = None
+            streak.timed_out()
         except TagFailure:
             topic = sentiment = None
+            streak.reset()
+        else:
+            streak.reset()
         rows.append(PredictionRow(message_id, topic, sentiment, time.perf_counter() - began))
     return rows
 

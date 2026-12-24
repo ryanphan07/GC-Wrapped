@@ -11,6 +11,9 @@ Privacy properties, each enforced here and tested:
 Constrained decoding (the `response_format` JSON schema; the tagger's enums are labeling.schema's)
 makes an invalid answer near impossible. The answer is still validated. A tag gets one retry, then
 the message counts as a failure and stays untagged. An answer is never retried (see `answers`).
+
+Nothing listening stops a run (ProviderUnavailable). A tag whose last attempt timed out is a
+TagTimeout, which the tagging job and eval count: several in a row stop them too.
 """
 
 import http.client
@@ -22,7 +25,7 @@ from urllib.parse import urlsplit
 
 from gcwrapped.labeling.schema import SENTIMENTS, TOPICS
 from gcwrapped.tagging.prompt import RESPONSE_SCHEMA
-from gcwrapped.tagging.provider import ProviderUnavailable, Tag, TagFailure
+from gcwrapped.tagging.provider import ProviderUnavailable, Tag, TagFailure, TagTimeout
 
 # llm and embed are the compose service names, which the dashboard container uses (D124).
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "llm", "embed"})
@@ -190,7 +193,9 @@ class LlamaCppProvider(LlamaCppChat):
                     system, user, schema_name="tag", schema=RESPONSE_SCHEMA, max_tokens=MAX_TOKENS
                 )
                 return parse_tag(body)
-            except (ChatFailure, TagFailure):
+            except (ChatFailure, TagFailure) as failure:
                 if attempt == MAX_ATTEMPTS - 1:
+                    if isinstance(failure, ChatTimeout):
+                        raise TagTimeout from None
                     raise TagFailure from None
         raise TagFailure  # unreachable; keeps the type checker satisfied

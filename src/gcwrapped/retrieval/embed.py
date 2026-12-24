@@ -8,6 +8,9 @@ rerun with nothing changed embeds nothing, and a stopped run resumes where it wa
 This job deletes no row. A row whose centre or window includes an ineligible message is never
 searched (see `search`) and is removed by `make consent-prune` (D105).
 
+A run stops early when the server cannot be reached, or when MAX_CONSECUTIVE_TIMEOUTS requests in
+a row time out (ServerNotResponding), batch and one-window requests alike.
+
 A consent change also stops a run that is already going: a window with any member that is no longer
 eligible is dropped before its batch is sent, and again in the transaction that stores the batch,
 under a lock that conflicts with `consent-prune`'s (see `tagging.runner`). A dropped window is not
@@ -21,8 +24,9 @@ from dataclasses import dataclass
 import psycopg
 
 from gcwrapped.labeling.source import eligible_among
-from gcwrapped.retrieval.client import Embedder, EmbedFailure
+from gcwrapped.retrieval.client import Embedder, EmbedFailure, EmbedTimeout
 from gcwrapped.retrieval.window import Window, embed_version, load_windows
+from gcwrapped.tagging.provider import TimeoutStreak
 
 BATCH_SIZE = 16
 
@@ -73,16 +77,33 @@ def _still_eligible(conn: psycopg.Connection, windows: Sequence[Window]) -> list
     return [w for w in windows if eligible.issuperset(w.member_ids)]
 
 
-def _embed_batch(embedder: Embedder, batch: Sequence[Window]) -> list[tuple[Window, list[float]]]:
+def _request(embedder: Embedder, texts: list[str], streak: TimeoutStreak) -> list[list[float]]:
+    """One request, counted towards or resetting the run's timeouts in a row."""
+    try:
+        vectors = embedder.embed(texts)
+    except EmbedTimeout:
+        streak.timed_out()
+        raise
+    except EmbedFailure:
+        streak.reset()
+        raise
+    streak.reset()
+    return vectors
+
+
+def _embed_batch(
+    embedder: Embedder, batch: Sequence[Window], streak: TimeoutStreak
+) -> list[tuple[Window, list[float]]]:
     """The batch's vectors. If the batch is refused, one request per window, so a single bad
     input costs one message and not sixteen. ProviderUnavailable propagates."""
     try:
-        return list(zip(batch, embedder.embed([w.text for w in batch]), strict=True))
+        vectors = _request(embedder, [w.text for w in batch], streak)
+        return list(zip(batch, vectors, strict=True))
     except EmbedFailure:
         done: list[tuple[Window, list[float]]] = []
         for window in batch:
             try:
-                done.append((window, embedder.embed([window.text])[0]))
+                done.append((window, _request(embedder, [window.text], streak)[0]))
             except EmbedFailure:
                 continue
         return done
@@ -109,6 +130,7 @@ def run_embed(
         result.eligible = len(windows)
         todo = [w for w in windows if current.get(w.message_id) != w.member_ids]
         result.already_current = len(windows) - len(todo)
+        streak = TimeoutStreak()
         for start in range(0, len(todo), batch_size):
             planned = todo[start : start + batch_size]
             with conn.transaction():  # its own, so none is open while the model works
@@ -116,7 +138,7 @@ def run_embed(
             result.consent_changed += len(planned) - len(batch)
             if not batch:
                 continue
-            done = _embed_batch(embedder, batch)
+            done = _embed_batch(embedder, batch, streak)
             result.failures += len(batch) - len(done)
             if done:
                 with conn.transaction():

@@ -9,6 +9,7 @@ does that. Every request body is recorded. GET /v1/models lists `served` (D126).
   reject     HTTP 500 for any request with an input containing `reject_text`
   short      vectors of the wrong dimension
   redirect   HTTP 302 to `redirect_to` (the client must not follow it)
+  slow       no response until the stub is closed (the client's timeout fires first)
 """
 
 import argparse
@@ -16,7 +17,7 @@ import json
 import re
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 from types import TracebackType
 from typing import Any, Self
 
@@ -51,6 +52,9 @@ class _Handler(BaseHTTPRequestHandler):
         srv = self.server
         srv.requests.append(body)
         inputs: list[str] = body["input"]
+        if srv.mode == "slow":
+            srv.closing.wait(30)
+            return
         if srv.mode == "redirect":
             self.send_response(302)
             self.send_header("Location", srv.redirect_to)
@@ -78,6 +82,7 @@ class StubEmbed(ThreadingHTTPServer):
         self.mode = mode
         self.reject_text = reject_text
         self.redirect_to = redirect_to
+        self.closing = Event()
         self.requests: list[dict[str, Any]] = []
         self.served = EMBED_MODEL_ID
 
@@ -95,6 +100,7 @@ class StubEmbed(ThreadingHTTPServer):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        self.closing.set()
         self.shutdown()
         self.server_close()
 

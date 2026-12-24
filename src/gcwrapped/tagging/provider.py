@@ -18,8 +18,36 @@ class TagFailure(Exception):
     """The provider could not produce a valid tag for one message (after its one retry)."""
 
 
+class TagTimeout(TagFailure):
+    """The last attempt for a message got no response in time."""
+
+
 class ProviderUnavailable(Exception):
     """The server cannot be reached, so every later message would fail too: stop the run."""
+
+
+class ServerNotResponding(ProviderUnavailable):
+    """Too many timeouts in a row: the server is taken to be hung."""
+
+
+MAX_CONSECUTIVE_TIMEOUTS = 3
+
+
+class TimeoutStreak:
+    """Counts timeouts in a row over one run. Only timeouts count: an invalid answer or an HTTP
+    error is about one message, and counting those would let a few untaggable messages block
+    every message after them on each rerun."""
+
+    def __init__(self) -> None:
+        self._count = 0
+
+    def timed_out(self) -> None:
+        self._count += 1
+        if self._count >= MAX_CONSECUTIVE_TIMEOUTS:
+            raise ServerNotResponding
+
+    def reset(self) -> None:
+        self._count = 0
 
 
 @dataclass(frozen=True)

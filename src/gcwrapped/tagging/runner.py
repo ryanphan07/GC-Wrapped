@@ -8,6 +8,10 @@ Pruning runs first: a tag whose message is no longer local_ok (consent revoked, 
 user text (a placeholder pattern now matches it, D95) is deleted for every model and prompt
 version, so revoking consent removes derived data, not just hides it.
 
+A run stops early when the server cannot be reached, or when MAX_CONSECUTIVE_TIMEOUTS messages in
+a row time out (ServerNotResponding), so a hung server cannot hold the job for a timeout per
+remaining message.
+
 A consent change also stops a run that is already going. The eligible messages are read again
 before every batch, so a revoked sender's text is sent neither as a message nor as context, and
 eligibility is checked once more in the transaction that stores a batch. At most the batch in
@@ -26,7 +30,7 @@ import psycopg
 
 from gcwrapped.labeling.source import EligibleIndex, Message, eligible_among, load_eligible
 from gcwrapped.tagging.prompt import PROMPT_VERSION, messages_for
-from gcwrapped.tagging.provider import Tag, TagFailure, TagProvider
+from gcwrapped.tagging.provider import Tag, TagFailure, TagProvider, TagTimeout, TimeoutStreak
 from gcwrapped.tagging.scoring import nearest_rank
 
 BATCH_SIZE = 25
@@ -122,6 +126,7 @@ def run_tagging(
         if limit is not None:
             todo = todo[: max(limit, 0)]
         pending: list[tuple[str, Tag]] = []
+        streak = TimeoutStreak()
 
         def flush() -> None:
             if not pending:
@@ -153,9 +158,14 @@ def run_tagging(
                     began = clock()
                     try:
                         tag = tag_message(provider, index, index.get(message_id))
+                    except TagTimeout:
+                        result.failures += 1
+                        streak.timed_out()
                     except TagFailure:
                         result.failures += 1
+                        streak.reset()
                     else:
+                        streak.reset()
                         pending.append((message_id, tag))
                     finally:
                         result.timings.seconds.append(clock() - began)
