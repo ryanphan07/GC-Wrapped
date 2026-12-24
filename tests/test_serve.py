@@ -124,7 +124,13 @@ def _handlers(*proxies: str) -> dict[str, object]:
         (None, False),
         (FakeTailscale.funnel(OWN), False),
         (FakeTailscale.funnel(OTHER), True),
-        (FakeTailscale.funnel(OTHER, funnel=False), False),  # tailnet only: Funnel is off
+        (FakeTailscale.funnel(OTHER, funnel=False), True),  # tailnet only holds the address too
+        (FakeTailscale.funnel(OWN, funnel=False), False),
+        (FakeTailscale.foreground(FakeTailscale.funnel(OWN)), False),
+        (FakeTailscale.foreground(FakeTailscale.funnel(OTHER)), True),
+        (FakeTailscale.foreground(FakeTailscale.funnel(OTHER, funnel=False)), True),
+        (FakeTailscale.tcp_forward(OWN), True),  # raw TCP is never this project's
+        (FakeTailscale.tcp_forward(OTHER, funnel=True), True),
         (_handlers(f"http://127.0.0.1:{OWN}", f"http://127.0.0.1:{OTHER}"), True),
         (_handlers(""), True),  # serves a file or text, not a port
         (_handlers(), True),
@@ -135,6 +141,52 @@ def test_the_funnel_is_ours_only_if_all_it_serves_is_our_port(
 ) -> None:
     fake.published(config)
     assert tunnel.points_elsewhere(OWN) is elsewhere
+
+
+@pytest.mark.parametrize(
+    ("config", "up"),
+    [
+        (FakeTailscale.foreground(FakeTailscale.funnel(OWN)), True),
+        (FakeTailscale.foreground(FakeTailscale.funnel(OWN, funnel=False)), False),
+        (FakeTailscale.foreground(FakeTailscale.funnel(OTHER)), False),
+        (FakeTailscale.tcp_forward(OWN, funnel=True), False),
+    ],
+)
+def test_a_foreground_funnel_counts_as_published(
+    fake: FakeTailscale, config: dict[str, object], up: bool
+) -> None:
+    fake.published(config)
+    assert tunnel.is_up(OWN) is up
+
+
+def test_down_reports_a_foreground_funnel_that_off_leaves_in_place(fake: FakeTailscale) -> None:
+    fake.published(fake.foreground(fake.funnel(OWN)))
+    fake.exit("off", 1)  # nothing in the background config to turn off
+    with pytest.raises(tunnel.FunnelStillUp):
+        tunnel.down(OWN)
+    assert fake.changes() == [OFF]
+
+
+@pytest.mark.parametrize(
+    "foreground",
+    [
+        None,
+        [],
+        "sentinel",
+        {"s": None},
+        {"s": {"Web": []}},
+        {"s": {"Web": {f"{HOST}:443": {}}}},
+        {"s": {"TCP": {"443": None}}},
+        {"s": {"AllowFunnel": {f"{HOST}:443": True}}},
+    ],
+)
+def test_a_foreground_config_that_cannot_be_read_is_not_read_as_off(
+    fake: FakeTailscale, foreground: object
+) -> None:
+    fake.published({"Foreground": foreground})
+    with pytest.raises(tunnel.StatusUnreadable):
+        tunnel.down(OWN)
+    assert fake.changes() == []
 
 
 def test_a_funnel_that_moved_to_another_port_during_up_is_left_alone(fake: FakeTailscale) -> None:
@@ -157,8 +209,11 @@ STATES: dict[str, Callable[[FakeTailscale], None]] = {
     "own": lambda fake: fake.published(fake.funnel(OWN)),
     "other": lambda fake: fake.published(fake.funnel(OTHER)),
     "unreadable": lambda fake: fake.unreadable(),
+    "tailnet": lambda fake: fake.published(fake.funnel(OTHER, funnel=False)),
+    "foreground": lambda fake: fake.published(fake.foreground(fake.funnel(OTHER))),
+    "tcp": lambda fake: fake.published(fake.tcp_forward(OTHER)),
 }
-OTHER_PORT = "Funnel points at another port"
+OTHER_PORT = "the public HTTPS address already serves something else"
 UNREADABLE = "the Funnel status could not be read"
 ON, OFF = f"funnel --bg --https=443 {OWN}", "funnel --https=443 off"
 
@@ -182,6 +237,9 @@ def compose(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
         ("off", "tunnel-up: ok", [ON]),
         ("own", "tunnel-up: ok", [ON]),
         ("other", f"tunnel-up: refused: {OTHER_PORT}", []),
+        ("tailnet", f"tunnel-up: refused: {OTHER_PORT}", []),
+        ("foreground", f"tunnel-up: refused: {OTHER_PORT}", []),
+        ("tcp", f"tunnel-up: refused: {OTHER_PORT}", []),
         ("unreadable", f"tunnel-up: refused: {UNREADABLE}", []),
     ],
 )
@@ -207,6 +265,9 @@ def test_tunnel_up_replaces_no_other_funnel(
         ("off", ["tunnel-down: ok"], [OFF]),
         ("own", ["tunnel-down: ok"], [OFF]),
         ("other", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("tailnet", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("foreground", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("tcp", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
         ("unreadable", [f"tunnel-down: refused: {UNREADABLE}"], []),
     ],
 )
@@ -242,6 +303,9 @@ def test_tunnel_down_goes_by_this_env_files_port(
         ("off", ["tunnel-down: ok"], [OFF]),
         ("own", ["tunnel-down: ok"], [OFF]),
         ("other", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("tailnet", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("foreground", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
+        ("tcp", ["tunnel: skipped (another port)", "tunnel-down: ok"], []),
         ("unreadable", [f"tunnel-down: refused: {UNREADABLE}"], []),
     ],
 )
@@ -267,7 +331,10 @@ def test_go_darks_tunnel_step_follows_the_same_rule_and_serve_is_always_removed(
     assert compose == [("rm", "--stop", "--force", "serve")]
 
 
-@pytest.mark.parametrize(("state", "reason"), [("other", OTHER_PORT), ("unreadable", UNREADABLE)])
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [("other", OTHER_PORT), ("tailnet", OTHER_PORT), ("unreadable", UNREADABLE)],
+)
 def test_go_live_refuses_another_funnel_before_anything_starts(
     dev: Path,
     fake: FakeTailscale,
@@ -280,6 +347,21 @@ def test_go_live_refuses_another_funnel_before_anything_starts(
     assert cli.main(["go-live", "--synthetic"]) == 1
     assert _output(capsys) == f"go-live: refused: {reason}\n"
     assert fake.changes() == [] and compose == []
+
+
+def test_go_dark_fails_while_a_foreground_funnel_publishes_this_port(
+    dev: Path,
+    fake: FakeTailscale,
+    compose: list[tuple[str, ...]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake.published(fake.foreground(fake.funnel(OWN)))
+    fake.exit("off", 1)
+    assert cli.main(["go-dark", "--synthetic"]) == 1
+    lines = _output(capsys).splitlines()
+    assert f"tunnel-down: refused: {tunnel.FunnelStillUp.reason}" in lines
+    assert lines[-2:] == ["serve-down: ok", "go-dark: failed"]
+    assert fake.changes() == [OFF]
 
 
 # --- no test runs the real CLI -------------------------------------------------------------------
