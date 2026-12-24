@@ -15,6 +15,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -32,6 +33,7 @@ from gcwrapped.tagging.prompt import SYSTEM_PROMPT, break_control_tokens, build_
 pytestmark = pytest.mark.integration
 
 SENTINEL = "SENTINELLEAKCHECK"
+CONTROL_TOKENS = Path(__file__).parent / "fixtures" / "control_tokens.json"
 
 
 def _status(url: str) -> int:
@@ -132,18 +134,7 @@ def _token_count(url: str, content: str) -> int:
         return len(json.load(response)["tokens"])
 
 
-@pytest.mark.parametrize(
-    "token",
-    [
-        "<|im_start|>",
-        "<think>",
-        "</think>",
-        "<tool_call>",
-        "</tool_call>",
-        "<tool_response>",
-        "</tool_response>",
-    ],
-)
+@pytest.mark.parametrize("token", json.loads(CONTROL_TOKENS.read_text("utf-8"))[model.MODEL_ID])
 def test_the_real_tokenizer_no_longer_sees_a_control_token(llm: str, token: str) -> None:
     assert _token_count(llm, token) == 1
     assert _token_count(llm, break_control_tokens(token)) > 1

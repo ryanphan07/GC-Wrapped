@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import http.server
+import json
 import re
 import socket
 import threading
@@ -135,7 +136,26 @@ def test_each_tag_form_is_broken_up(tag: str) -> None:
 
 def test_ordinary_text_with_angle_brackets_is_unchanged() -> None:
     text = "<3 <b>bold</b> a < b <= c <- <thinking> <think > <THINK> tool_call> < |"
+    text += " <tts> <tts_pad > <TTS_PAD> </tts_pad> <tts_text> tts_pad>"
     assert prompt.break_control_tokens(text) == text
+
+
+MODEL_TOKENS = sorted(
+    {
+        token
+        for tokens in json.loads(
+            (Path(__file__).parent / "fixtures" / "control_tokens.json").read_text("utf-8")
+        ).values()
+        for token in tokens
+    }
+)
+
+
+@pytest.mark.parametrize("token", MODEL_TOKENS)
+def test_no_token_the_model_files_list_survives(token: str) -> None:
+    for text in (token, f"hey {token} there{token}{token}"):
+        broken = prompt.break_control_tokens(text)
+        assert not [t for t in MODEL_TOKENS if t in broken]
 
 
 def test_every_synthetic_eval_message_gives_the_same_user_content_as_before() -> None:

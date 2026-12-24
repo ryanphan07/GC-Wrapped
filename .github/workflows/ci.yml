@@ -504,6 +504,8 @@ jobs:
           key: eval-model-${{ steps.model.outputs.sha256 }}
       - name: Download the model (sha256-checked)
         run: make llm-model MODEL=qwen3.5-0.8b-q4_k_m
+      - name: Control tokens of the model file match the committed list
+        run: uv run python scripts/control_tokens.py --check qwen3.5-0.8b-q4_k_m
       - name: Database, synthetic export, dbt models and consent ledger
         run: |
           docker compose --env-file "$ENV_FILE" up -d --wait db
