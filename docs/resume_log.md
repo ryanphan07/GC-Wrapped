@@ -133,3 +133,39 @@ Append-only; the rules are in CLAUDE.md, "Resume log".
 **How:** Python, Streamlit (`st.container`, `st.page_link`), pytest with Streamlit AppTest.
 **Measured:** none
 **Unverified:** how it looks and taps on a phone.
+
+## 2026-12-24 — p4-b3e-keep-secret-in-url
+**Built:** a served page reloads from its own address: the link's token stays in the query string and the page link carries it across pages.
+**How:** Python, Streamlit (`st.query_params`, `st.session_state`, `st.page_link`), pytest with Streamlit AppTest.
+**Measured:** none
+**Unverified:** refresh and "Open in Safari" on a real phone.
+
+## 2026-12-24 — p4-b3f-serve-full-consent-only
+**Built:** Serve mode's pages count only senders who consented to sharing, including the share on each Wrapped card.
+**How:** dbt SQL views (a window function for the share), a dbt data test against the consent ledger, pytest integration tests on Postgres.
+**Measured:** none
+**Unverified:** the real warehouse rebuild and the live pages.
+
+## 2026-12-24 — p4-b3-redeploy-command
+**Built:** One command redeploys serve mode: it checks every precondition, runs consent coverage, ingest, window reset and go-live in order, and on a failure says what is public and how to continue.
+**How:** Python (subprocess, contextlib stdout redirection, regex line allowlist), git, Docker Compose, a stub `tailscale` in pytest, a GitHub Actions step on the synthetic stack.
+**Measured:** none
+**Unverified:** The real-data run, with the Tailscale tunnel on.
+
+## 2026-12-24 — p4-b3-usage-record
+**Built:** One command turns the finished usage window's counts into a pull request against the metrics file and the README.
+**How:** Python (subprocess, git worktree, gh CLI), fixed sentence templates, pytest with a local bare git repository and a stand-in `gh`.
+**Measured:** none
+**Unverified:** The real-data run, including the real push and pull request.
+
+## 2026-12-24 — p4-b3-readme-final
+**Built:** The README pictures can be retaken with one script, and a test checks that every relative link, anchor and repo path in the README exists.
+**How:** Python, Playwright (Chromium), pytest.
+**Measured:** METRICS.md 2026-12-24: the dbt count rows and pytest tests collected.
+**Unverified:** none
+
+## 2026-12-24 — p4-b3g-purge-member
+**Built:** `make purge-member` deletes one person's messages, reactions and derived rows, and later ingests and consent loads cannot bring them back.
+**How:** Python, psycopg, a Postgres migration, jsonb rewriting and one transaction rolled back for the dry run.
+**Measured:** none
+**Unverified:** no real-data run.
