@@ -15,7 +15,7 @@ IGNORE_WAREHOUSE = --ignore=tests/test_dashboard_warehouse.py
 COMPOSE = docker compose --env-file "$(ENV_FILE)"
 DASHBOARD_URL = http://localhost:$(or $(DASHBOARD_PORT),8501)
 
-.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync serve-up serve-down serve-status invite-links revoke-link revoke-all tunnel-up tunnel-down tunnel-status go-live go-dark usage-summary reset-window redeploy usage-record
+.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted purge-member consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync serve-up serve-down serve-status invite-links revoke-link revoke-all tunnel-up tunnel-down tunnel-status go-live go-dark usage-summary reset-window redeploy usage-record
 
 # Install every dependency group `make e2e`, the dbt targets and the dashboard need (`uv sync` alone drops them).
 sync:
@@ -167,6 +167,13 @@ consent-load:
 # counts only. Starts only the db service. Real-data runs are Ryan's.
 purge-unlisted:
 	@uv run gcw purge-unlisted $(if $(filter 1,$(CONFIRM)),--confirm,)
+
+# Delete one person's data at their request: their messages, their reactions on others' messages,
+# tags, vectors, consent (set to no), invite link and usage rows; later ingests leave them out. Dry
+# run unless CONFIRM=1; counts only. MEMBER is the member id (the invite file's member_id column).
+# Real-data runs are Ryan's.
+purge-member:
+	@uv run gcw purge-member --member "$(MEMBER)" $(if $(filter 1,$(CONFIRM)),--confirm) $(SYNTHETIC_FLAG)
 
 # Consent coverage (D88): fixed aggregate lines, safe to paste. Also writes consent_priorities.csv
 # (senders ranked by text messages, with names) to GCW_LABEL_DIR, which must exist outside the

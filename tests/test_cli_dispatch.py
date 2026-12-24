@@ -23,6 +23,18 @@ CASES: list[tuple[str, str, str, dict[str, object]]] = [
     # deleting is opt-in
     ("purge-unlisted", "gcwrapped.purge", "run", {"confirm": False}),
     ("purge-unlisted --confirm", "gcwrapped.purge", "run", {"confirm": True}),
+    (
+        "purge-member --member abc",
+        "gcwrapped.purge_member",
+        "run",
+        {"member": "abc", "confirm": False, "synthetic": False},
+    ),
+    (
+        "purge-member --member abc --confirm --synthetic",
+        "gcwrapped.purge_member",
+        "run",
+        {"member": "abc", "confirm": True, "synthetic": True},
+    ),
     ("consent-prune", "gcwrapped.consent_prune", "run", {"apply": False}),
     ("consent-prune --apply", "gcwrapped.consent_prune", "run", {"apply": True}),
     ("tag-eval --model m", TAGGING, "run_tag_eval", {"model_id": "m", "synthetic": False}),

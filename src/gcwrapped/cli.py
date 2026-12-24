@@ -14,11 +14,13 @@ from pydantic import ValidationError
 from gcwrapped import (
     consent_coverage,
     consent_prune,
+    docker,
     eval_all,
     eval_provenance,
     ledger,
     metrics,
     purge,
+    purge_member,
     real_ingest,
 )
 from gcwrapped.answers import commands as answers
@@ -180,6 +182,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     purge_cmd.add_argument(
         "--confirm", action="store_true", help="actually delete, in one transaction"
+    )
+    member_cmd = sub.add_parser(
+        "purge-member",
+        help="delete one person's messages, reactions and derived rows (dry run by default)",
+    )
+    member_cmd.add_argument("--member", required=True, metavar="ID", help="a member id")
+    member_cmd.add_argument(
+        "--confirm", action="store_true", help="actually delete, in one transaction"
+    )
+    member_cmd.add_argument(
+        "--synthetic", action="store_true", help="refuse any database but gcw_dev"
     )
     prune_cmd = sub.add_parser(
         "consent-prune",
@@ -541,6 +554,8 @@ def _ingest(paths: Sequence[Path]) -> int:
     print(f"rows parsed: {result.rows_parsed}")
     print(f"rows inserted: {result.rows_inserted}")
     print(f"duplicates skipped: {result.duplicates_skipped}")
+    if result.rows_purged:
+        print(f"rows left out (purged members): {result.rows_purged}")
     print(f"elapsed seconds: {elapsed:.2f}")
     return 0
 
@@ -643,10 +658,12 @@ def _run(argv: Sequence[str] | None) -> int:
         )
     if args.command == "dashboard-services":
         return dashboard_services.run()
+    if args.command == "purge-member":
+        return purge_member.run(args.member, confirm=args.confirm, synthetic=args.synthetic)
     if args.command == "consent-template":
         return ledger.run_template()
     if args.command == "consent-load":
-        return ledger.run_load(_no_op) if args.no_start else ledger.run_load()
+        return purge_member.consent_load(_no_op if args.no_start else docker.start_database)
     if args.command == "purge-unlisted":
         return purge.run(confirm=args.confirm)
     if args.command == "consent-prune":
