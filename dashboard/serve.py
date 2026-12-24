@@ -14,10 +14,22 @@ wrapped = st.Page("serve_views/wrapped.py", title="Wrapped", default=True)
 activity = st.Page("serve_views/activity.py", title="Activity", url_path="activity")
 current = st.navigation([wrapped, activity])
 current.run()  # a page that refuses or fails calls st.stop(), so it gets no link
-# The page list is in the sidebar, which a phone keeps closed behind an unlabeled button. A label
-# renders Markdown, so it is fixed text: never a chat or member name.
-with st.bottom:
+# The page list is in the sidebar, which a phone keeps closed behind an unlabeled button, so the
+# link is a bordered full-width row that looks tappable. A label renders Markdown, so it is fixed
+# text: never a chat or member name.
+with st.bottom, st.container(border=True):
     if current == wrapped:
-        st.page_link(activity, label="See the chat's activity")
+        st.page_link(
+            activity,
+            label="See the chat's activity",
+            icon=":material/arrow_forward:",
+            icon_position="right",
+            width="stretch",
+        )
     else:
-        st.page_link(wrapped, label="Back to your Wrapped")
+        st.page_link(
+            wrapped,
+            label="Back to your Wrapped",
+            icon=":material/arrow_back:",
+            width="stretch",
+        )
