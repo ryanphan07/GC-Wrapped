@@ -42,6 +42,7 @@ from gcwrapped.parsers.instagram import (
 from gcwrapped.retrieval import commands as retrieval
 from gcwrapped.runs import latest_run
 from gcwrapped.serve import commands as serve
+from gcwrapped.serve import redeploy
 from gcwrapped.tagging import commands as tagging
 from gcwrapped.tagging.model import MODEL_ID as DEFAULT_MODEL_ID
 
@@ -354,6 +355,23 @@ def build_parser() -> argparse.ArgumentParser:
             target.add_argument(
                 "--no-tunnel", action="store_true", help="with --synthetic: this machine only"
             )
+    redeploy_cmd = sub.add_parser(
+        "redeploy",
+        help="checks, consent-coverage, real-ingest, reset-window, go-live and a last check",
+    )
+    redeploy_cmd.add_argument(
+        "--synthetic", action="store_true", help="gcw_dev and the generated exports only"
+    )
+    redeploy_cmd.add_argument(
+        "--no-tunnel", action="store_true", help="with --synthetic: this machine only"
+    )
+    redeploy_cmd.add_argument(
+        "--from",
+        dest="start",
+        default=redeploy.STEPS[0],
+        metavar="STEP",
+        help=f"continue at a step: {', '.join(redeploy.STEPS)}",
+    )
     llm_model = sub.add_parser(
         "llm-model", help="download a registered model file, checking its sha256"
     )
@@ -612,6 +630,10 @@ def _run(argv: Sequence[str] | None) -> int:
         return eval_provenance.run(synthetic=args.synthetic)
     if args.command in _SERVE_TARGETS:
         return _serve(args)
+    if args.command == "redeploy":
+        return redeploy.run(
+            synthetic=args.synthetic, use_tunnel=not args.no_tunnel, start=args.start
+        )
     if args.command == "dashboard-services":
         return dashboard_services.run()
     if args.command == "consent-template":

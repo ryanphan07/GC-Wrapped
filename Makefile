@@ -15,7 +15,7 @@ IGNORE_WAREHOUSE = --ignore=tests/test_dashboard_warehouse.py
 COMPOSE = docker compose --env-file "$(ENV_FILE)"
 DASHBOARD_URL = http://localhost:$(or $(DASHBOARD_PORT),8501)
 
-.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync serve-up serve-down serve-status invite-links revoke-link revoke-all tunnel-up tunnel-down tunnel-status go-live go-dark usage-summary reset-window
+.PHONY: up down logs psql-dev test test-integration bench-retrieval lint fmt synth dbt-debug dbt-deps dbt-build ingest airflow-up test-warehouse dashboard-up e2e inspect synth-sentinel parse-check check-landing real-ingest metrics consent-template consent-load purge-unlisted consent-prune consent-coverage redaction-audit text-audit label-tags label-questions label-summary llm-model tag tag-eval tag-compare tag-promote classifier-eval encoder-model encoder-fitcheck test-encoder embed retrieval-eval retrieval-compare retrieval-promote retrieval-misses answer-identity ask answer-eval answer-compare answer-promote eval-all eval-provenance grade-answers grade-summary synth-landing sync serve-up serve-down serve-status invite-links revoke-link revoke-all tunnel-up tunnel-down tunnel-status go-live go-dark usage-summary reset-window redeploy
 
 # Install every dependency group `make e2e`, the dbt targets and the dashboard need (`uv sync` alone drops them).
 sync:
@@ -398,3 +398,11 @@ usage-summary:
 # a page; the next go-live sets a new one.
 reset-window:
 	@uv run gcw reset-window $(SYNTHETIC_FLAG)
+
+# The redeploy as one command: every precondition first, then consent-coverage, real-ingest,
+# reset-window, go-live and a check of the result, stopping at the first failure with the command to
+# continue (FROM=<step>). Fixed lines only; it asks before going on where a choice is the owner's.
+# SYNTHETIC=1 TUNNEL=0 runs it on gcw_dev (after make e2e and make consent-load), on this machine
+# only. Real-data runs are Ryan's: make redeploy ENV_FILE=<env file outside the repo>
+redeploy:
+	@uv run gcw redeploy $(SYNTHETIC_FLAG) $(if $(filter 0,$(TUNNEL)),--no-tunnel) $(if $(FROM),--from "$(FROM)")
