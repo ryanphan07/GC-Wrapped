@@ -107,6 +107,8 @@ services:
   # websocket connections only under this machine's names or a Tailscale one, no error details,
   # developer menu or help links, and small message sizes. It restarts with Docker (as db does),
   # keeping the password in the container; serve-down and go-dark remove it, which ends that.
+  # A disconnected session is kept for 12 hours (Streamlit's default is 2 minutes), so a phone that
+  # was locked keeps its page: the token is off the address, and a lost session cannot get it back.
   serve:
     profiles: ["serve"]
     restart: unless-stopped
@@ -137,6 +139,7 @@ services:
       - --server.enableCORS=true
       - --server.maxMessageSize=5
       - --server.maxUploadSize=0
+      - --server.disconnectedSessionTTL=43200
       - --server.fileWatcherType=none
       - --client.showErrorDetails=none
       - --client.showErrorLinks=false
