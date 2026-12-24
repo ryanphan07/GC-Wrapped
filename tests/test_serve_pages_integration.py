@@ -146,7 +146,7 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
     chat, name, card = _texts(app)
     assert chat == TITLES[T1] and name == ANA and "Messages typed: 5" in card
     _no_opt_out(app)
-    assert "k" not in app.query_params  # off the address bar once it is checked
+    assert app.query_params["k"] == tokens[ANA1]  # kept, so a refresh still works
     for other in (BO, CY, OWNER, LEE, TITLES[T2]):
         assert other not in _everything(app)
 
@@ -176,7 +176,7 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
 
 
 def test_the_refusal_says_to_open_the_sent_link_again() -> None:
-    # A refresh or a late return lands here too: the token is off the address by then.
+    # A visit to the bare address lands here too.
     assert session.REFUSED == (
         "Open this page again from the link Ryan sent you. If that does not work, message Ryan."
     )
@@ -308,6 +308,19 @@ def test_no_chart_can_be_dragged_or_zoomed(
     assert [spec["encoding"]["y"]["title"] for spec in specs] == ["messages"] * 2
 
 
+def test_a_rerun_and_a_refresh_keep_the_address_and_load(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    app = _open(tokens[ANA1])
+    again = app.run()
+    assert again.query_params["k"] == tokens[ANA1]
+    assert not again.error and _texts(again)[:2] == [TITLES[T1], ANA]
+    # a refresh is a new session on the same address
+    fresh = _open(again.query_params["k"])
+    assert not fresh.error and _texts(fresh)[:2] == [TITLES[T1], ANA]
+    assert [outcome for _, _, outcome in _usage(served)] == ["ok", "ok"]
+
+
 def test_the_other_thread_is_another_link(served: Warehouse, tokens: dict[str, str]) -> None:
     app = _page(_open(tokens[CY2]), ACTIVITY)
     assert _names(app) == [CY, ANA, OWNER]
@@ -334,6 +347,7 @@ def test_a_changed_session_value_reaches_nobody(
     served: Warehouse, tokens: dict[str, str], held: object
 ) -> None:
     app = _open(tokens[BO1])
+    app.query_params.clear()  # an address without `?k=` leaves the session's value in charge
     app.session_state[session.LINK] = held
     assert _refusal_page(app.run()) == REFUSAL
 
@@ -407,7 +421,8 @@ def test_usage_counts_page_loads_and_one_refusal_per_session(
     stored = str(served.execute("SELECT * FROM serve.usage"))
     for secret in (tokens[ANA1], access.token_hash(tokens[ANA1]), "x" * 43, SENTINEL, BASE):
         assert str(secret) not in logged and str(secret) not in stored
-    assert tokens[ANA1] not in repr(app.session_state._state._state)
+    # the keys the app stores; Streamlit's own query string holds the token, as the address does
+    assert tokens[ANA1] not in repr(app.session_state._state.filtered_state)
 
 
 def test_a_database_failure_shows_a_fixed_message_and_logs_the_type_only(

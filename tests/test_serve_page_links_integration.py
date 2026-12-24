@@ -64,6 +64,13 @@ def _bordered(app: AppTest) -> list[list[str]]:
     return found
 
 
+def test_the_page_link_carries_the_token_to_the_other_page(token: str) -> None:
+    app = _open(token)
+    assert [link.proto.query_string for link in app.get("page_link")] == [f"k={token}"]
+    app = app.switch_page(ACTIVITY).run()
+    assert [link.proto.query_string for link in app.get("page_link")] == [f"k={token}"]
+
+
 def test_each_page_links_to_the_other(token: str) -> None:
     app = _open(token)
     assert app.title[0].value == "Wrapped" and _links(app) == [TO_ACTIVITY]
