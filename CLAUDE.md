@@ -62,7 +62,7 @@ make revoke-link MEMBER=<id> / revoke-all [SYNTHETIC=1]  # revoke one member's l
 make tunnel-up / tunnel-down / tunnel-status  # Tailscale Funnel for the serve port only; refuses without the CLI. up and down act only if Funnel is off or points at this env's GCW_SERVE_PORT, and refuse if its status cannot be read (D160). Never run these: Ryan installs and logs in to Tailscale
 make go-live [SYNTHETIC=1] [TUNNEL=0]  # serve-up, invite-links, tunnel-up, serve-status; the first success, or the first after reset-window, starts the D155 usage window; TUNNEL=0 needs SYNTHETIC=1
 make go-dark [SYNTHETIC=1]       # revoke-all, tunnel-down, serve-down, each tried even if an earlier one fails; tunnel-down leaves another port's Funnel up (D160)
-make usage-summary [SYNTHETIC=1]  # the D155 counts and nothing else; refuses if GCW_OWNER_MEMBER is unset or unknown, or no window has started
+make usage-summary [SYNTHETIC=1]  # the usage window's start and end (UTC), open or over, then the D155 counts; refuses if GCW_OWNER_MEMBER is unset or unknown, or no window has started
 make reset-window [SYNTHETIC=1]  # D158: deletes the usage window's stored start so the next go-live sets a new one; refused if any link other than the owner's ever loaded a page, or GCW_OWNER_MEMBER is unset or unknown; fixed lines. Real-data runs are Ryan's.
 make e2e [ENV_FILE=...]         # one-command end to end
 make consent-template / consent-load  # per-sender consent ledger (GCW_CONSENT_LEDGER): create/extend, then validate + load

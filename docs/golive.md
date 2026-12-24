@@ -1,6 +1,6 @@
 # Go-live (serve mode)
 
-Decisions: D154 (what is served and how), D155 (what is counted), D156 (details), D157 (no captions, the chat's name), D158 (the window's one restart), D159 (details of both), D160 (whose Funnel it is; the database's restart policy). The manual steps, Tailscale setup included, are in the "Run in your terminal" block of the PR that added this.
+Decisions: D154 (what is served and how), D155 (what is counted), D156 (details), D157 (no captions, the chat's name), D158 (the window's one restart), D159 (details of both), D160 (whose Funnel it is; the database's restart policy), D175 (what the tunnel commands read), D176 (no uploads, no swap), D178 (serve-up's order, the window in usage-summary), D179 (sessions kept 12 hours), D180 (what the labels say). The manual steps, Tailscale setup included, are in the "Run in your terminal" block of the PR that added this.
 
 ## What is served, and to whom
 
@@ -24,6 +24,7 @@ Phone → Tailscale Funnel relay (passes encrypted bytes) → `tailscaled` on th
 3. **A bug in Streamlit or the app** runs in a container holding one database password, for a role that reads the serving views (every member's rows in them), inserts usage rows and can change only its own settings and password.
 4. **Publishing the wrong thing:** only the `serve` service's port is published, and `tunnel-up` refuses unless that container holds it and Funnel is off or already points at it; a background Funnel outlives restarts, so end with `go-dark`, not `make down`.
 5. **The invite file** holds names and live links in plain text: it stays outside the repo, mode 0600, and anyone who can read it can open every page.
+6. **Uploads:** the serve app refuses every file (upload limit 0) and its container has 1 GB of memory and no swap, so a stranger cannot store files on the laptop; a flood of sessions or requests is still not limited.
 
 Known exposures: `/_stcore/health` and `/_stcore/metrics` (session counts, no member data) answer without a token, and pages may be framed. The site is down while the laptop sleeps. The database and the serve container come back by themselves when Docker restarts, serve with the same password. `serve-down` and `go-dark` remove the serve container, so it stays down; `make down` removes both.
 
@@ -58,7 +59,7 @@ All take `ENV_FILE=...`; those that touch the database take `SYNTHETIC=1` (gcw_d
 | `make tunnel-status` | Says whether the serve port is published. |
 | `make go-live` | `serve-up`, `invite-links`, `tunnel-up`, `serve-status`; the first success starts the usage window. `SYNTHETIC=1 TUNNEL=0` runs on this machine only and changes nothing in Tailscale. |
 | `make go-dark` | `revoke-all`, `tunnel-down`, `serve-down`, each tried even if an earlier one fails. With `SYNTHETIC=1` the database is gcw_dev and `tunnel-down` still goes by the port: a Funnel pointing at another env's serve port stays up. |
-| `make usage-summary` | Prints the D155 counts and nothing else. |
+| `make usage-summary` | Prints `window start`, `window end` (both UTC), `window: open` or `window: over`, then the D155 counts. It prints while the window is open too; read the counts as final only once it says `over`. |
 | `make reset-window` | Deletes the usage window's stored start, so the next `go-live` sets a new one (D158). Refused once any link other than the owner's has loaded a page; refused requests do not count against it. Changes no link. |
 
 ## Settings
