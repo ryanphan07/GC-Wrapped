@@ -42,7 +42,7 @@ from gcwrapped.parsers.instagram import (
 from gcwrapped.retrieval import commands as retrieval
 from gcwrapped.runs import latest_run
 from gcwrapped.serve import commands as serve
-from gcwrapped.serve import redeploy
+from gcwrapped.serve import redeploy, usage_record
 from gcwrapped.tagging import commands as tagging
 from gcwrapped.tagging.model import MODEL_ID as DEFAULT_MODEL_ID
 
@@ -76,6 +76,7 @@ _SERVE_TARGETS = {
     "go-dark": "revoke-all, tunnel-down, serve-down",
     "usage-summary": "the D155 usage counts, and the window's dates and state",
     "reset-window": "forget the usage window's start, unless a member has used a link (D158)",
+    "usage-record": "open a pull request with the finished window's counts",
 }
 
 
@@ -105,6 +106,8 @@ def _serve(args: argparse.Namespace) -> int:
             return serve.run_go_dark(synthetic=args.synthetic)
         case "reset-window":
             return serve.run_reset_window(synthetic=args.synthetic)
+        case "usage-record":
+            return usage_record.run(synthetic=args.synthetic, open_pr=not args.no_pr)
         case _:
             return serve.run_usage_summary(synthetic=args.synthetic)
 
@@ -351,6 +354,10 @@ def build_parser() -> argparse.ArgumentParser:
             )
         if name == "revoke-link":
             target.add_argument("--member", required=True, metavar="ID", help="a member id")
+        if name == "usage-record":
+            target.add_argument(
+                "--no-pr", action="store_true", help="leave the worktree; push nothing"
+            )
         if name == "go-live":
             target.add_argument(
                 "--no-tunnel", action="store_true", help="with --synthetic: this machine only"

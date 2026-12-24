@@ -53,6 +53,13 @@ UNKNOWN_OWNER = "GCW_OWNER_MEMBER matches no member"
 NO_WINDOW = "no go-live has started the usage window"
 SHARED_PORT = "real data needs its own GCW_SERVE_PORT, not the dev default"
 MEMBERS_USED = "a member has already used a link, so the window stays"
+WINDOW_OPEN = "the usage window is still open"
+ALREADY_RECORDED = (
+    "this window is already in METRICS.md, or on its usage-record branch "
+    "(merge that pull request, or delete the branch and its worktree)"
+)
+SYNTHETIC_DATA = "gcw_dev holds synthetic data: use SYNTHETIC=1"
+NO_GH = "the gh CLI is not found (PR=0 writes the rows without it)"
 # Not a refusal: go-live says it and still succeeds, as a redeploy after the window is legitimate.
 NOT_COUNTED = (
     "page loads are not counted: the window is over "
@@ -76,13 +83,17 @@ REASONS = (
     NO_OWNER,
     UNKNOWN_OWNER,
     NO_WINDOW,
+    WINDOW_OPEN,
+    ALREADY_RECORDED,
+    SYNTHETIC_DATA,
+    NO_GH,
     tunnel.TunnelError.reason,
     *(error.reason for error in tunnel.TunnelError.__subclasses__()),
 )
 
 _COMMAND = (
     r"(serve-up|serve-down|serve-status|invite-links|revoke-link|revoke-all|tunnel-up"
-    r"|tunnel-down|tunnel-status|go-live|go-dark|usage-summary|reset-window)"
+    r"|tunnel-down|tunnel-status|go-live|go-dark|usage-summary|reset-window|usage-record)"
 )
 SHAPES = (
     rf"{_COMMAND}: ok",
@@ -100,6 +111,7 @@ SHAPES = (
     r"(active members, total|active members, days 1-7|active members, days 8-14"
     r"|page loads, activity|page loads, wrapped|refused requests): \d+",
     r"usage rows of members: \d+",
+    r"pull request: not opened, nothing kept",
     r"window: (reset|not started|open|over|unknown)",
     r"window (start|end): \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z",
     re.escape(NOT_COUNTED),
