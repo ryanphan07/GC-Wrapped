@@ -64,13 +64,21 @@ RESPONSE_SCHEMA: dict[str, Any] = {
 }
 
 
-# The `<` of `<|` (how most of the chat template's tokens open) and of the Qwen tags without it.
-_CONTROL_TOKEN_OPENER = re.compile(r"<(?=\||/?(?:think|tool_call|tool_response)>)")
+# The `<` of each control token the model files list (tests/fixtures/control_tokens.json): `<|`, how
+# most of them open, and then the ones without it, by name.
+_CONTROL_TOKEN_OPENER = re.compile(
+    r"<(?="
+    r"\|"
+    r"|/?(?:think|tool_call|tool_response)>"
+    r"|(?:tts_pad|tts_text_bos|tts_text_eod|tts_text_bos_single)>"
+    r")"
+)
 
 
 def break_control_tokens(text: str) -> str:
     """A space after the `<` of each control token form, so the server reads it as plain text.
-    Nothing else changes, so a text without one gives the same prompt as before."""
+    Nothing else changes, so a text without one gives the same prompt as before. A new model's list
+    is checked with `scripts/control_tokens.py --check`."""
     return _CONTROL_TOKEN_OPENER.sub("< ", text)
 
 

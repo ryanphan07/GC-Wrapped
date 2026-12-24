@@ -162,7 +162,15 @@ def test_instruction_like_text_stays_inside_the_data_section() -> None:
 
 @pytest.mark.parametrize(
     "tag",
-    ["<think>", "</think>", "<tool_call>", "</tool_call>", "<tool_response>", "</tool_response>"],
+    [
+        "<think>",
+        "</think>",
+        "<tool_call>",
+        "</tool_call>",
+        "<tool_response>",
+        "</tool_response>",
+        "<tts_pad>",
+    ],
 )
 def test_no_sender_message_or_question_carries_a_tag_token(tag: str) -> None:
     message = replace(_message(1, f"a {tag} b"), sender=f"eve {tag}")
