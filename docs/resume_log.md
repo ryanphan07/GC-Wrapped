@@ -67,3 +67,39 @@ Append-only; the rules are in CLAUDE.md, "Resume log".
 **How:** Python exception subclasses and a per-run consecutive-timeout counter; pytest tests against stub llama.cpp HTTP servers and a Postgres test database.
 **Measured:** none
 **Unverified:** behavior against a real hung llama.cpp server
+
+## 2026-12-23 — qt-funnel-ownership
+**Built:** The tunnel commands report a failure when a terminal-run Funnel keeps the page public, and leave anything else served on the HTTPS address alone.
+**How:** Python, parsing `tailscale funnel status --json`; pytest with a fake `tailscale` executable.
+**Measured:** none
+**Unverified:** Behaviour against the real Tailscale CLI.
+
+## 2026-12-23 — qt-serve-refuse-uploads
+**Built:** The serve container refuses file uploads and is limited to its memory cap with no swap.
+**How:** Streamlit `server.maxUploadSize=0`, Docker Compose `memswap_limit`, a pytest against Streamlit's real upload route with starlette's test client.
+**Measured:** none
+**Unverified:** The live site until the next redeploy.
+
+## 2026-12-23 — qt-control-token-list
+**Built:** Chat text and questions can no longer reach the tagging or answer model as any control token its file lists; CI checks the list against the CI model.
+**How:** Python standard library GGUF header reader, a regular expression in the prompt builder, pytest, a GitHub Actions step; llama.cpp `/tokenize` for the local check.
+**Measured:** none
+**Unverified:** the 2B and reference models' token lists.
+
+## 2026-12-23 — p4-b3-live-commands
+**Built:** A redeploy keeps the running pages working while the image builds, and `make usage-summary` prints the usage window's dates and whether it is over.
+**How:** Python, Docker Compose build and up as separate steps, a Postgres role password rotated between them, the database clock for the window state; pytest integration tests with a faked compose.
+**Measured:** 2026-12-23, page outage across one serve-up, before and after.
+**Unverified:** no redeploy of the real stack
+
+## 2026-12-23 — p4-b3-session-ttl
+**Built:** A serve-mode page survives a locked phone or an app switch: a disconnected session is kept up to 12 hours.
+**How:** Streamlit server option set in docker compose; pytest; a throwaway websocket client speaking Streamlit's protobuf messages, run against two servers with and without the option.
+**Measured:** METRICS.md 2026-12-23, serve container memory with 128 closed sessions
+**Unverified:** A real phone; the live site until the next go-live.
+
+## 2026-12-23 — p4-b3-honest-stats
+**Built:** The Wrapped card states busiest day and hour separately and labels its totals as typed messages; the served daily chart shows days without messages as zero.
+**How:** Python, pandas `resample`, Streamlit; pytest unit and integration tests on synthetic data.
+**Measured:** none
+**Unverified:** The pages on a real phone after the next `make go-live`.
