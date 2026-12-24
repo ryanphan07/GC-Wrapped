@@ -1,5 +1,5 @@
 -- Serve mode's views (D154), checked against the ledger itself rather than the eligibility view
--- they are built from: a name or a profile only for consent yes, a count only for yes or local.
+-- they are built from: a name, a profile or a count only for consent yes.
 -- Returns violating rows; the test passes when none come back.
 with ledger as (
 
@@ -19,7 +19,7 @@ counted as (
     inner join ledger as l
         on l.thread_id = m.thread_id
         and l.sender_name = m.sender_name
-    where l.consent in ('yes', 'local')
+    where l.consent = 'yes'
     group by m.thread_id
 
 )
@@ -46,6 +46,14 @@ from {{ ref('serve_wrapped') }} as w
 where not exists (
     select 1 from ledger as l where l.member_key = w.member_key and l.consent = 'yes'
 )
+
+union all
+
+-- A thread's shares are of the served members alone, so they add up to 1.
+select 'serve_wrapped share', thread_id
+from {{ ref('serve_wrapped') }}
+group by thread_id
+having abs(sum(thread_share) - 1) > 1e-6
 
 union all
 
@@ -79,7 +87,7 @@ where shown.thread_title is not null
             and l.sender_name = m.sender_name
         where m.thread_id = shown.thread_id
             and m.thread_title = shown.thread_title
-            and l.consent in ('yes', 'local')
+            and l.consent = 'yes'
     )
 
 union all

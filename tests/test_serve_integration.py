@@ -125,25 +125,24 @@ def test_serving_view_columns_are_the_allowlist(served: Warehouse) -> None:
         assert {name for (name,) in rows} == columns, view
 
 
-def test_activity_names_consent_yes_only_and_groups_local_as_others(served: Warehouse) -> None:
+def test_activity_names_and_counts_consent_yes_only(served: Warehouse) -> None:
     rows = served.execute(
         "SELECT member_name, is_others, messages, top_reaction_given, top_reaction_received "
         "FROM serve.serve_leaderboard WHERE thread_id = %s ORDER BY messages DESC",
         T1,
     )
     assert rows == [
-        (ANA, False, 5, "😂", "👍"),  # ties go to the lower emoji, as in agg_member_activity
-        ("Others", True, 4, "🔥", "😂"),
+        (ANA, False, 5, None, "👍"),  # her one reaction was on a local sender's message
         (BO, False, 3, "👍", None),
         (OWNER, False, 2, None, None),
     ]
-    # no and blank senders are in no count (D128): 2 + 5 + 3 + 4
+    # local, no and blank senders are in no count: 2 + 5 + 3
     assert served.execute(
         "SELECT messages, members FROM serve.serve_thread WHERE thread_id = %s", T1
-    ) == [(14, 4)]
+    ) == [(10, 3)]
     for view in ("serve_daily", "serve_hours"):
         total = f"SELECT sum(messages) FROM serve.{view} WHERE thread_id = %s"
-        assert served.execute(total, T1) == [(14,)]
+        assert served.execute(total, T1) == [(10,)]
     everything = "".join(str(served.execute(f"SELECT * FROM serve.{view}")) for view in role.VIEWS)
     for hidden in (LEE, NIA, ZED, TEXT, "💀"):
         assert hidden not in everything
@@ -174,11 +173,12 @@ def test_the_chat_name_is_the_newest_counted_messages_that_has_one(served: Wareh
             sender,
         )
 
-    newest("SENTINELCHAT renamed", LEE)  # consent local is counted
+    newest("SENTINELCHAT renamed", OWNER)
     assert _titles(served)[T1] == "SENTINELCHAT renamed"
     newest("  ", ANA)  # a blank title is passed over
     assert _titles(served)[T1] == "SENTINELCHAT renamed"
-    newest("SENTINELCHAT declined", NIA)  # never read from an excluded sender's rows
+    newest("SENTINELCHAT local only", LEE)  # never read from an excluded sender's rows
+    newest("SENTINELCHAT declined", NIA)
     newest("SENTINELCHAT unanswered", ZED)
     assert _titles(served) == {T1: "SENTINELCHAT renamed", T2: TITLES[T2]}
     retitle(None, "WHERE thread_id = %s", T1)
@@ -214,8 +214,8 @@ def test_a_consent_change_applies_to_the_views_at_once(served: Warehouse) -> Non
     )
     assert (ANA,) not in names
     assert served.execute(
-        "SELECT messages FROM serve.serve_leaderboard WHERE thread_id = %s AND is_others", T1
-    ) == [(9,)]
+        "SELECT sum(messages) FROM serve.serve_leaderboard WHERE thread_id = %s", T1
+    ) == [(5,)]
     keys = {key for (key,) in served.execute("SELECT member_key FROM serve.serve_wrapped")}
     assert keys == ELIGIBLE - {member_key(T1, ANA)}
 

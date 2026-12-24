@@ -161,13 +161,13 @@ def test_a_link_shows_its_members_card_and_their_threads_activity(
         "subheader",
         "vega_lite_chart",
         "subheader",
-        *["text"] * 8,  # four members, each a name and its lines
+        *["text"] * 6,  # three members, each a name and its lines
     ]
     assert app.title[0].value == "Activity"
     assert _texts(app)[0] == TITLES[T1] and not app.dataframe  # a table is cut off on a phone
-    assert [(m.label, m.value) for m in app.metric][:2] == [("Messages", "14"), ("Members", "4")]
-    # consent yes by name, most messages first; consent local only as Others, last
-    assert _names(app) == [ANA, BO, OWNER, "Others"]
+    assert [(m.label, m.value) for m in app.metric][:2] == [("Messages", "10"), ("Members", "3")]
+    # consent yes by name, most messages first; no "Others" card for the local sender
+    assert _names(app) == [ANA, BO, OWNER]
     _no_opt_out(app)
     shown = _everything(app)
     for hidden in (CY, LEE, NIA, ZED, TEXT, TITLES[T2]):
@@ -251,7 +251,7 @@ def test_each_member_card_says_what_the_table_did(
         "Median reply time: 2 minutes",
         "90th percentile reply: 2 minutes",
     ]
-    assert cards[ANA][3] == "Top reaction given: \U0001f602"
+    assert cards[ANA][3] == "Top reaction given: none"  # it was on a local sender's message
     assert cards[ANA][4].startswith("Top reaction received: ")
     assert cards[BO][:2] == ["3 messages, 9 words", "Reply time: no replies yet"]
     assert cards[BO][3] == "Top reaction received: none"
@@ -270,13 +270,13 @@ def test_a_long_chat_is_charted_by_month(
     app = _page(_open(tokens[ANA1]), ACTIVITY)
     assert not app.exception and _subheaders(app)[0] == f"Messages per {unit}"
     counts = [row["messages"] for row in _first_chart(app)]
-    assert sum(counts) == 14
+    assert sum(counts) == 10
     # April is the far message's month; February and March stay on the axis as zeros
     if unit == "month":
-        assert counts == [13, 0, 0, 1]
+        assert counts == [9, 0, 0, 1]
     else:  # one point per day from the first message to the last, silent days at zero
         assert len(counts) == 91 and counts[-1] == 1
-        assert sum(counts[:2]) == 13 and counts[2:-1] == [0] * 88
+        assert sum(counts[:2]) == 9 and counts[2:-1] == [0] * 88
 
 
 def _has_key(node: Any, key: str) -> bool:
