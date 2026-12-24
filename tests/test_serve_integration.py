@@ -17,7 +17,7 @@ from psycopg.conninfo import make_conninfo
 
 from gcwrapped import consent_prune, docker
 from gcwrapped.config import ServeSettings, get_database_settings
-from gcwrapped.serve import access, commands, links, role, tunnel
+from gcwrapped.serve import access, commands, links, role, tunnel, usage
 from serve_support import (
     ANA,
     BO,
@@ -614,6 +614,14 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
     return capsys.readouterr().out.splitlines()
 
 
+def _window_lines(started: list[tuple[object, ...]], state: str) -> list[str]:
+    start = started[0][0]
+    assert isinstance(start, datetime)
+    times = (start, start.astimezone(UTC) + timedelta(days=14))
+    first, last = (at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") for at in times)
+    return [f"window start: {first}", f"window end: {last}", f"window: {state}"]
+
+
 def test_go_live_then_go_dark_print_fixed_lines_only(
     served: Warehouse,
     fakes: Fakes,
@@ -623,6 +631,8 @@ def test_go_live_then_go_dark_print_fixed_lines_only(
 ) -> None:
     assert commands.run_go_live() == 0
     live = _lines(capsys)
+    started = served.execute("SELECT started_at FROM serve.go_live")
+    assert len(started) == 1
     assert live == [
         "serve-up: ok",
         "eligible members: 6",
@@ -636,6 +646,7 @@ def test_go_live_then_go_dark_print_fixed_lines_only(
         "tunnel: up",
         "links active: 6",
         "last usage event: none",
+        *_window_lines(started, "open"),
         "pages: ok",
         "go-live: ok",
     ]
@@ -645,8 +656,6 @@ def test_go_live_then_go_dark_print_fixed_lines_only(
     ]
     invite = (tmp_path / "SENTINELPATH.csv").read_text(encoding="utf-8")
     assert BASE in invite and fakes.password not in invite
-    started = served.execute("SELECT started_at FROM serve.go_live")
-    assert len(started) == 1
 
     _usage(served, member_key(T1, ANA), datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC))
     assert commands.run_serve_status() == 0
@@ -903,6 +912,84 @@ def test_usage_summary_says_whether_the_window_is_over(
     )
     assert commands.run_usage_summary() == 0
     assert f"window: {state}" in _lines(capsys)
+
+
+# --- the window in go-live and serve-status -------------------------------------------------------
+
+
+def _plant_ended(warehouse: Warehouse) -> list[tuple[object, ...]]:
+    warehouse.execute(
+        "INSERT INTO serve.go_live (started_at) VALUES (now() - make_interval(days => 14))"
+    )
+    return warehouse.execute("SELECT started_at FROM serve.go_live")
+
+
+def test_go_live_into_an_ended_window_says_so_until_the_window_is_reset(
+    served: Warehouse, fakes: Fakes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    planted = _plant_ended(served)
+    assert commands.run_go_live() == 0
+    printed = _lines(capsys)
+    assert printed[-6:] == [
+        *_window_lines(planted, "over"),
+        "pages: ok",
+        commands.NOT_COUNTED,
+        "go-live: ok",
+    ]
+    assert served.execute("SELECT started_at FROM serve.go_live") == planted
+
+    assert commands.run_reset_window() == 0
+    capsys.readouterr()
+    assert commands.run_go_live() == 0
+    printed = _lines(capsys)
+    assert "window: open" in printed
+    assert commands.NOT_COUNTED not in printed
+
+
+def test_serve_status_on_an_ended_window_says_over_and_no_more(
+    served: Warehouse, fakes: Fakes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    planted = _plant_ended(served)
+    assert commands.run_serve_status() == 0
+    assert _lines(capsys)[-5:] == [
+        *_window_lines(planted, "over"),
+        "pages: down",
+        "serve-status: ok",
+    ]
+
+
+def test_serve_status_before_any_go_live(
+    served: Warehouse, fakes: Fakes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert commands.run_serve_status() == 0
+    printed = _lines(capsys)
+    assert printed[-3:] == ["window: not started", "pages: down", "serve-status: ok"]
+    assert not [line for line in printed if line.startswith(("window start", "window end"))]
+
+
+def test_a_failed_window_read_does_not_hide_the_rest_of_the_status(
+    served: Warehouse,
+    fakes: Fakes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken(url: str) -> usage.Window | None:
+        raise RuntimeError(f"{SENTINEL} detail")
+
+    monkeypatch.setattr(usage, "window", broken)
+    assert commands.run_serve_status() == 0
+    printed = _lines(capsys)
+    assert printed == [
+        "serve: down",
+        "tunnel: down",
+        "links active: 0",
+        "last usage event: none",
+        "window: unknown",
+        "pages: down",
+        "serve-status: ok",
+    ]
+    assert SENTINEL not in "\n".join(printed) + caplog.text
 
 
 # --- reset-window (D158) --------------------------------------------------------------------------

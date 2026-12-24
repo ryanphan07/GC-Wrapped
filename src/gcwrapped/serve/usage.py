@@ -90,6 +90,30 @@ def _links(conn: psycopg.Connection, owner_member: str) -> tuple[str, list[Link]
 
 
 @dataclass(frozen=True)
+class Window:
+    start: datetime
+    end: datetime
+    over: bool  # by the database's clock, which also sets the time of every usage row
+
+
+def _window(conn: psycopg.Connection) -> Window | None:
+    """The stored window, or None when no go-live has started one."""
+    row = conn.execute("SELECT started_at FROM serve.go_live").fetchone()
+    if row is None:
+        return None
+    start: datetime = row[0]
+    end = start.astimezone(UTC) + WINDOW  # in UTC, so a clock change cannot move it
+    over = conn.execute("SELECT now() >= %s", (end,)).fetchone()
+    assert over is not None
+    return Window(start, end, over[0])
+
+
+def window(url: str) -> Window | None:
+    with psycopg.connect(url) as conn:
+        return _window(conn)
+
+
+@dataclass(frozen=True)
 class Read:
     summary: Summary
     start: datetime
@@ -100,15 +124,12 @@ class Read:
 def read(url: str, owner_member: str) -> Read:
     with psycopg.connect(url) as conn:
         owner, links = _links(conn, owner_member)
-        window = conn.execute("SELECT started_at FROM serve.go_live").fetchone()
-        if window is None:
+        stored = _window(conn)
+        if stored is None:
             raise NoWindow
-        start: datetime = window[0]
-        end = start.astimezone(UTC) + WINDOW  # in UTC, so a clock change cannot move it
-        over = conn.execute("SELECT now() >= %s", (end,)).fetchone()
-        assert over is not None
         events = [Event(*row) for row in conn.execute("SELECT link_id, page, at FROM serve.usage")]
-    return Read(summarize(start, owner, links, events), start, end, over[0])
+    counted = summarize(stored.start, owner, links, events)
+    return Read(counted, stored.start, stored.end, stored.over)
 
 
 @dataclass(frozen=True)
