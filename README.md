@@ -17,7 +17,8 @@ A snapshot of measured rows from [METRICS.md](METRICS.md), copied as recorded. R
 | Area | Result | Measured |
 | --- | --- | --- |
 | [Data](METRICS.md#pipeline) | 10,796 messages from 11 Instagram group chats; all 58 consent-ledger rows (one per chat and sender) opted in; loading the same export again inserts 0 | 2026-11-15 |
-| [dbt](METRICS.md#dbt) | 21 models, 201 data tests, 15 unit tests on that date (serve mode has added more since); CI builds the project on every push | 2026-11-29 |
+| [dbt](METRICS.md#dbt) | 28 models, 219 data tests, 15 unit tests; CI builds the project on every push | 2026-12-24 |
+| [Tests](METRICS.md#pipeline) | pytest tests collected: 1665 unit, 571 non-unit | 2026-12-24 |
 | [Tagging](METRICS.md#tagging-eval) | Qwen3.5-4B topic accuracy 0.462 [0.392, 0.533] on 199 hand labels (majority baseline 0.241); 6,015 messages tagged locally, 0 failures | 2026-11-24 |
 | [Retrieval](METRICS.md#retrieval-eval) | Vector recall@5 0.707 [0.555, 0.824], MRR@10 0.526 on 41 hand-written questions; p50 0.425 s per question; hybrid did not clear its win rule | 2026-11-28 |
 | [Answers](METRICS.md#answer-eval) | Prompt A/B: citation hit rate 0.463 → 0.634, paired difference +0.171 [0.073, 0.293]; prompt B promoted by its pre-registered rule | 2026-11-28 |
