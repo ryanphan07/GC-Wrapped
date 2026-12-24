@@ -115,6 +115,13 @@ CASES: list[tuple[str, str, str, dict[str, object]]] = [
     ),
     ("go-dark --synthetic", SERVE, "run_go_dark", {"synthetic": True}),
     ("usage-summary --synthetic", SERVE, "run_usage_summary", {"synthetic": True}),
+    ("usage-record", "gcwrapped.serve.usage_record", "run", {"synthetic": False, "open_pr": True}),
+    (
+        "usage-record --synthetic --no-pr",
+        "gcwrapped.serve.usage_record",
+        "run",
+        {"synthetic": True, "open_pr": False},
+    ),
     ("reset-window --synthetic", SERVE, "run_reset_window", {"synthetic": True}),
 ]
 
