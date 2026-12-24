@@ -27,6 +27,8 @@ SCOPES: Mapping[str, str] = {
     "serve_leaderboard": "thread_id",
     "serve_wrapped": "member_key",
 }
+# For `check`, to connect and for each statement: a database that hangs counts as failed.
+CHECK_TIMEOUT_SECONDS = 10
 _GRANT_SQL = "SELECT link_id, member_key, thread_id FROM serve.serve_links WHERE token_sha256 = %s"
 
 
@@ -72,3 +74,15 @@ def record(url: str, link_id: int | None = None, page: str | None = None) -> Non
             "INSERT INTO serve.usage (link_id, page, outcome) VALUES (%s, %s, %s)",
             (link_id, page, outcome),
         )
+
+
+def check(url: str) -> None:
+    """Raise unless a page load could read every view and record its visit. Reads no row, and the
+    usage row it inserts is rolled back."""
+    options = f"-c statement_timeout={CHECK_TIMEOUT_SECONDS * 1000}"
+    with psycopg.connect(url, connect_timeout=CHECK_TIMEOUT_SECONDS, options=options) as conn:
+        for view in ("serve_links", *SCOPES):
+            query = sql.SQL("SELECT 1 FROM serve.{} LIMIT 0")
+            conn.execute(query.format(sql.Identifier(view)))
+        conn.execute("INSERT INTO serve.usage (outcome) VALUES ('refused')")
+        conn.rollback()

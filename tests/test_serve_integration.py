@@ -564,6 +564,14 @@ class Fakes:
             self.serving = False
         elif arguments[0] == "port":
             return self.published
+        elif arguments[0] == "exec":
+            assert arguments[1:3] == ("-T", "serve")
+            assert arguments[-2:] == ("-m", "gcwrapped.serve.check")
+            try:
+                access.check(make_conninfo(_serve_url(), password=self.password))
+            except Exception:
+                return "failed\n"
+            return "ok\n"
         return "serve\n" if self.serving else ""
 
     def up(self, port: int) -> None:
@@ -628,6 +636,7 @@ def test_go_live_then_go_dark_print_fixed_lines_only(
         "tunnel: up",
         "links active: 6",
         "last usage event: none",
+        "pages: ok",
         "go-live: ok",
     ]
     assert fakes.compose[:2] == [

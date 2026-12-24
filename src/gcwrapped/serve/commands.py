@@ -44,6 +44,7 @@ INVITE_FILE_IN_REPO = "GCW_INVITE_FILE is inside the repo"
 INVITE_FILE_PLACE = "GCW_INVITE_FILE must name a file in an existing directory"
 BAD_PUBLIC_URL = "GCW_PUBLIC_URL must be an https ts.net or a local http address"
 NOT_SERVING = "the serve container is not running (make serve-up)"
+PAGES_NOT_OK = "the page check did not pass: the pages may not load or be counted (make dbt-build)"
 TUNNEL_OFF_NEEDS_SYNTHETIC = "TUNNEL=0 needs SYNTHETIC=1"
 BAD_MEMBER = "MEMBER must be a member id from the invite file"
 NO_ACTIVE_LINK = "that member has no active link"
@@ -63,6 +64,7 @@ REASONS = (
     INVITE_FILE_PLACE,
     BAD_PUBLIC_URL,
     NOT_SERVING,
+    PAGES_NOT_OK,
     TUNNEL_OFF_NEEDS_SYNTHETIC,
     BAD_MEMBER,
     NO_ACTIVE_LINK,
@@ -85,6 +87,7 @@ SHAPES = (
     r"serve: (up|down)",
     r"tunnel: (up|down|unknown|tailscale CLI not found)",
     r"tunnel: skipped \((TUNNEL=0|another port)\)",
+    r"pages: (ok|failed|unknown|down)",
     r"links active: (\d+|unknown)",
     r"last usage event: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|none|unknown)",
     r"(eligible members|active links before|links issued|links in the invite file"
@@ -208,6 +211,17 @@ def _require_serving() -> None:
         raise Refusal(NOT_SERVING)
 
 
+def _pages() -> str:
+    """What the running serve container says of its own pages (`serve.check`): ok, failed, or
+    unknown when it gave no such word, as a container built before the check does not."""
+    command = ("uv", "run", "--no-sync", "python", "-m", "gcwrapped.serve.check")
+    try:
+        word = _compose("exec", "-T", SERVICE, *command).strip()
+    except Exception:  # compose's message can echo values
+        return "unknown"
+    return word if word in ("ok", "failed") else "unknown"
+
+
 # --- steps, shared by the single targets and go-live / go-dark ----------------------------------
 
 
@@ -232,6 +246,10 @@ def _serve_up(run: Run, url: str) -> None:
         "up", "-d", "--no-build", "--wait", SERVICE,
         env={**os.environ, "GCW_SERVE_PASSWORD": password},
     )  # fmt: skip
+    # The container's health check never touches the database.
+    run.step = "page check"
+    if _pages() != "ok":
+        raise Refusal(PAGES_NOT_OK)
 
 
 def _invite(run: Run, url: str, path: Path, base_url: str) -> None:
@@ -265,11 +283,14 @@ def _status(run: Run, url: str) -> None:
         count, at = links.status(url)
         active = str(count)
         last = "none" if at is None else _utc(at)
+    run.step = "page check"
+    pages = _pages() if up else "down"
     emit(
         f"serve: {'up' if up else 'down'}",
         f"tunnel: {tunnelled}",
         f"links active: {active}",
         f"last usage event: {last}",
+        f"pages: {pages}",
     )
 
 

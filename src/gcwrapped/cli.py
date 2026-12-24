@@ -64,7 +64,7 @@ _NO_DB_CONFIG = (
 _SERVE_TARGETS = {
     "serve-up": "start the db and the serve-mode dashboard (D154)",
     "serve-down": "stop the serve-mode dashboard",
-    "serve-status": "serve and tunnel up or down, active links, last usage event",
+    "serve-status": "serve and tunnel up or down, active links, last usage event, page check",
     "invite-links": "issue a link to every eligible member without one (GCW_INVITE_FILE)",
     "revoke-link": "revoke one member's link",
     "revoke-all": "revoke every link",
