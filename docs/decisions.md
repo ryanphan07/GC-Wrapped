@@ -1108,3 +1108,33 @@ Tradeoff: the pages still fail while the new container starts. Another checkout 
 
 ## D180 — 2026-12-23 — The pages' labels say only what was counted
 The card shows the busiest weekday and the busiest hour on two lines, because `mart_member_wrapped` counts them separately and the pair "Tuesdays at 10 pm" may never have happened. Its totals say "typed" (`has_user_text`, D95), because the Activity page counts every message of a member. The served daily chart has a zero for each day without messages (same `resample` call as the monthly chart); the line chart and the 90-day limit stay (D166). Labels changed, not data: no dbt model, view or column changed, and the served pages gain no captions (D157). `CARD_NOTE` is unchanged.
+
+## D181 — 2026-12-23 — The dashboard image rewrites Streamlit's `index.html` head
+The HTML sent before the app's JavaScript runs was Streamlit's own page, titled `Streamlit`, with no
+`robots` tag. The image build (`dashboard/Dockerfile`) now rewrites the installed file with
+`gcwrapped.dashboard.page_head`: title `GC Wrapped` and `noindex, nofollow`, fixed text for every
+link. The build fails unless `<title>Streamlit</title>` is there exactly once, so a Streamlit upgrade
+that changes it is seen. Editing the installed file was chosen over a proxy, which would be one more
+thing to run. `noindex` is a request that a crawler can ignore. The local dashboard shares the image
+and gets the same title.
+
+## D182 — 2026-12-23 — invite-links writes a ready-to-paste message for every link (amends D154, D157)
+Decision: `invite-links` (and so `go-live`) writes `<invite file stem>-messages.txt` beside the invite file, mode 0600: a fixed first line, one line about marking, then a `### <name> | <chat>` block per link holding one fixed message (`links.MESSAGE`) with the opt-out. A rerun keeps the text of a block whose link is still the member's, replacing only the address; other blocks are fresh or dropped. A block whose link only this file still holds is kept at the end. A file without the first line, one that cannot be decoded, one with a link outside a block and one with two links in a block are refused before anything is issued or replaced. The messages file is replaced before the invite file, both before the commit.
+Alternative: match names to links by hand; a "sent" column in the invite file (it is refused as a foreign file); one message per display name (a name is not proof of one person, D156); fresh blocks for a damaged file.
+Why: pasting the wrong row sends a member someone else's private card, and the pages no longer show the opt-out (D157). Keeping a block with two links would do the same, and rebuilding it could lose marks or the last copy of a link.
+Tradeoff: a second plain-text file holds live links. A change to the message reaches only new links while the old file is there. If only the invite file's write fails, the messages file can hold links that were never committed; the next run drops them.
+
+## D183 — 2026-12-23 — go-live and serve-status check that the pages can load and be counted (amends D154)
+The container's health check never touches the database, so missing views (a dbt test failing after `drop ... cascade`) or a missing insert grant left every line looking fine. The check runs inside the `serve` container as `gcw_serve` with its own password, the path a page load takes; it reads no row and rolls its insert back. `serve-up` refuses unless it says `ok`, so `go-live` stops before the tunnel and the usage window. `serve-status` reports `unknown`, not `failed`, when the container gives no such word (an image built before the check), and still exits 0. It runs only when a target is run: no alert, no retry, no check from the internet.
+
+## D184 — 2026-12-24 — The served charts add no pan or zoom (amends D166)
+`dashboard/serve_views/activity.py` draws its charts with `st.vega_lite_chart` and a small
+hand-written spec. Streamlit's built-in bar and line charts end in `.interactive()`, which binds a
+selection to the scales, and neither has an option to turn it off. No Altair import is added. The
+data, the day/month switch, field types, axis titles, theme, whole-number ticks and value on tap are
+kept. Only the served page changes; the local dashboard keeps zooming. Cost: the spec is ours to
+maintain, and small styling differences from the built-in charts (for example how the tooltip and
+line points are built) are possible.
+
+## D185 — 2026-12-24 — The link between the serve pages is a bordered full-width row (amends D169)
+The D169 link stays `st.page_link`, inside `st.container(border=True)` in `st.bottom`, with `width="stretch"` and a Material Symbols arrow (served by Streamlit itself, D130). Labels and targets are unchanged (D169). Not `st.button` with `st.switch_page`: a tap would rerun the current page, database reads included, before switching. Not custom CSS: it depends on Streamlit's class names (D159). Cost: the bar is taller.
