@@ -55,3 +55,15 @@ Append-only; the rules are in CLAUDE.md, "Resume log".
 **How:** Python, psycopg 3, Postgres table locks (ROW EXCLUSIVE against SHARE ROW EXCLUSIVE) with an eligibility check inside the storing transaction; pytest integration tests that change the ledger from a second connection during a model call and watch pg_locks and pg_stat_activity.
 **Measured:** none
 **Unverified:** none
+
+## 2026-12-23 — qt-activity-emoji-names
+**Built:** A member name with a joined emoji shows whole in the serve-mode Activity leaderboard.
+**How:** Python, Streamlit, pytest with Streamlit AppTest against Postgres.
+**Measured:** none
+**Unverified:** A real browser; the redeploy on real data.
+
+## 2026-12-23 — qt-hung-model-server
+**Built:** A tagging, tag-eval or embedding run now stops after three timeouts in a row instead of waiting out every remaining request.
+**How:** Python exception subclasses and a per-run consecutive-timeout counter; pytest tests against stub llama.cpp HTTP servers and a Postgres test database.
+**Measured:** none
+**Unverified:** behavior against a real hung llama.cpp server
