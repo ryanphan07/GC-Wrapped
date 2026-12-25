@@ -122,11 +122,15 @@ def _subheaders(app: AppTest) -> list[str]:
     return [str(e.value) for e in app.subheader]
 
 
-def _first_chart(app: AppTest) -> list[dict[str, Any]]:
-    chart = next(e for e in _elements(app.main) if e.type == "vega_lite_chart")
+def _chart_rows(app: AppTest, index: int) -> list[dict[str, Any]]:
+    chart = [e for e in _elements(app.main) if e.type == "vega_lite_chart"][index]
     data = chart.proto.datasets[0].data.data if chart.proto.datasets else chart.proto.data.data
     rows: list[dict[str, Any]] = pa.ipc.open_stream(data).read_all().to_pylist()
     return rows
+
+
+def _first_chart(app: AppTest) -> list[dict[str, Any]]:
+    return _chart_rows(app, 0)
 
 
 def _usage(warehouse: Warehouse) -> list[tuple[object, ...]]:
@@ -279,12 +283,6 @@ def test_a_long_chat_is_charted_by_month(
         assert sum(counts[:2]) == 9 and counts[2:-1] == [0] * 88
 
 
-def _has_key(node: Any, key: str) -> bool:
-    if isinstance(node, dict):
-        return key in node or any(_has_key(value, key) for value in node.values())
-    return isinstance(node, list) and any(_has_key(value, key) for value in node)
-
-
 @pytest.mark.parametrize(
     ("days", "titles"),
     [(90, ["date", "hour of day"]), (91, ["month", "hour of day"])],
@@ -302,10 +300,82 @@ def test_no_chart_can_be_dragged_or_zoomed(
     specs = [json.loads(chart.proto.spec) for chart in charts]
     for chart, spec in zip(charts, specs, strict=True):
         # a selection bound to the scales is what pans on drag and zooms on the wheel
-        assert '"bind"' not in chart.proto.spec and not _has_key(spec, "params")
-        assert spec["mark"]["tooltip"] is True
-    assert [spec["encoding"]["x"]["title"] for spec in specs] == titles
-    assert [spec["encoding"]["y"]["title"] for spec in specs] == ["messages"] * 2
+        assert '"bind"' not in chart.proto.spec
+        # the one selection is the tapped value's
+        assert chart.proto.spec.count('"params"') == 1 and "params" not in spec
+        (selection,) = [p for layer in spec["layer"] for p in layer.get("params", [])]
+        assert selection["name"] == "picked"
+        assert selection["select"]["type"] == "point" and selection["select"]["on"] == "click"
+        assert spec["layer"][0]["mark"]["tooltip"] is True
+    encodings = [spec["layer"][0]["encoding"] for spec in specs]
+    assert [encoding["x"]["title"] for encoding in encodings] == titles
+    assert [encoding["y"]["title"] for encoding in encodings] == ["messages"] * 2
+
+
+@pytest.mark.parametrize(
+    ("days", "first", "zero", "last"),
+    [
+        (
+            90,
+            "Jan 5, 2026: 5 messages",
+            "Jan 7, 2026: 0 messages",
+            "Apr 5, 2026: 1 message",
+        ),
+        (91, "Jan 2026: 9 messages", "Feb 2026: 0 messages", "Apr 2026: 1 message"),
+    ],
+)
+def test_each_point_and_bar_has_its_value_in_words(
+    served: Warehouse, tokens: dict[str, str], days: int, first: str, zero: str, last: str
+) -> None:
+    served.execute(
+        "UPDATE analytics.fct_messages SET sent_at_local = "
+        "timestamp '2026-01-05 09:00' + %s * interval '1 day' WHERE message_key = 'm1-0'",
+        days,
+    )
+    app = _page(_open(tokens[ANA1]), ACTIVITY)
+    labels = [row["value_label"] for row in _chart_rows(app, 0)]
+    assert labels[0] == first and zero in labels and labels[-1] == last
+    hours = _chart_rows(app, 1)
+    assert [row["value_label"] for row in hours] == [
+        f"{h:02d}:00: {row['messages']} message{'' if row['messages'] == 1 else 's'}"
+        for h, row in enumerate(hours)
+    ]
+    hour_labels = [row["value_label"] for row in hours]
+    assert hour_labels[0] == "00:00: 0 messages" and hour_labels[9] == "09:00: 3 messages"
+
+
+def test_a_count_in_a_value_label_has_a_thousands_separator(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    served.execute(
+        "INSERT INTO analytics.fct_messages SELECT (jsonb_populate_record(m, "
+        "jsonb_build_object('message_key', 'many-' || n))).* "
+        "FROM analytics.fct_messages AS m, generate_series(1, 1200) AS n "
+        "WHERE m.message_key = 'm1-0'"
+    )
+    app = _page(_open(tokens[ANA1]), ACTIVITY)
+    for index in (0, 1):
+        row = max(_chart_rows(app, index), key=lambda r: int(r["messages"]))
+        assert row["messages"] > 1000
+        assert row["value_label"].endswith(f": {row['messages']:,} messages")
+
+
+def test_a_tapped_value_is_written_above_each_chart(
+    served: Warehouse, tokens: dict[str, str]
+) -> None:
+    app = _page(_open(tokens[ANA1]), ACTIVITY)
+    charts = [e for e in _elements(app.main) if e.type == "vega_lite_chart"]
+    assert len(charts) == 2
+    for chart in charts:
+        spec = json.loads(chart.proto.spec)
+        bars, picking, text = spec["layer"]
+        assert picking["encoding"] == bars["encoding"] and picking["mark"]["opacity"] == 0
+        assert picking["params"][0]["select"]["nearest"] is True
+        assert text["mark"]["type"] == "text"
+        assert text["encoding"]["text"]["field"] == "value_label"
+        assert text["transform"] == [{"filter": {"param": "picked", "empty": False}}]
+        assert spec["padding"]["top"] == 28
+        assert not chart.proto.selection_mode  # no rerun: the tap stays in the browser
 
 
 def test_a_rerun_and_a_refresh_keep_the_address_and_load(
